@@ -2,7 +2,7 @@
 
 Assistente pessoal de uso individual, com interface no Telegram e backend em Spring Boot. Organiza despesas por negócio, tarefas, pendências, lembretes e um resumo diário às 07h no fuso `America/Sao_Paulo`.
 
-Base implementada com Java 21, Spring Boot 4.1.1 e Maven Wrapper. Inclui API local de negócios, despesas, tarefas e lembretes persistentes com fuso configurável, adaptadores para essas três fontes locais e agendador para compor um snapshot diário às 07h, PostgreSQL, migrações Flyway, camada de IA com modo simulado e adaptador OpenAI Responses, fila persistente e entrada e resposta Telegram protegidas por segredo e usuário autorizado. A autonomia das ferramentas é declarada no backend; concluir uma tarefa gera uma proposta com botões de aprovar/cancelar, validade e execução idempotente após confirmação. `PUBLIC_WEBHOOK_ONLY=true` deixa públicas somente a rota POST do webhook Telegram e `GET /actuator/health`, sem detalhes de saúde. Lembretes cadastrados e resumos persistidos podem gerar entregas únicas com janelas de atraso configuráveis, por ativação separada. As flags do Telegram permanecem desligadas por padrão; entrega agendada real e regras finais de atraso aguardam validação. Planilhas, Gmail e Agenda ainda não estão conectados.
+Base implementada com Java 21, Spring Boot 4.1.1 e Maven Wrapper. Inclui API local de negócios, despesas, tarefas e lembretes persistentes com fuso configurável, agendador para compor um snapshot diário às 07h, PostgreSQL, migrações Flyway, camada de IA com modo simulado e adaptador OpenAI Responses, fila persistente e entrada e resposta Telegram protegidas por segredo e usuário autorizado. A autonomia das ferramentas é declarada no backend; concluir tarefa e criar evento na Agenda geram propostas com botões de aprovar/cancelar, validade e execução idempotente após confirmação. `PUBLIC_WEBHOOK_ONLY=true` deixa públicas somente o webhook, o callback OAuth Google, endpoints OAuth protegidos e `GET /actuator/health`, sem detalhes de saúde. A integração Google tem OAuth, armazenamento criptografado dos tokens e adaptadores de Gmail/Agenda; depende de credenciais Cloud e autorização do cliente para funcionar. O resumo, Gmail e IA seguem desligados no Render até validação e decisão de retenção. O fluxo financeiro com planilha/Apps Script ainda será construído.
 
 O assistente ja possui memoria persistente por conversa: reutilize o `conversationId` retornado para continuar um pedido. O historico enviado a IA e limitado e conversas diferentes ficam separadas. Veja exemplos em [AI.md](docs/AI.md).
 
@@ -50,6 +50,7 @@ Veja [exemplos da API](docs/API.md) para cadastrar dados fictícios. O históric
 - [Briefing original do cliente e orientação de consulta](docs/CLIENT_BRIEFING.md)
 - [Arquitetura e organização do código](docs/ARCHITECTURE.md)
 - [Contratos das integrações Google e financeiras](docs/INTEGRATION_CONTRACTS.md)
+- [Configuração OAuth do Gmail e Google Agenda](docs/GOOGLE_INTEGRATION.md) — escopos, Google Cloud, segredos Render, autorização e limites para uso contínuo.
 - [Preparação de deploy no Render](docs/RENDER_DEPLOYMENT.md)
 - [Sequência de implementação](docs/IMPLEMENTATION_PLAN.md)
 

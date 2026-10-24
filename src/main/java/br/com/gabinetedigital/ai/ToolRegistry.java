@@ -3,12 +3,21 @@ package br.com.gabinetedigital.ai;
 import br.com.gabinetedigital.approval.ApprovalService;
 import br.com.gabinetedigital.business.*;
 import br.com.gabinetedigital.expense.*;
+import br.com.gabinetedigital.integration.IntegrationResult;
+import br.com.gabinetedigital.integration.calendar.CalendarGateway;
+import br.com.gabinetedigital.integration.calendar.CalendarQuery;
+import br.com.gabinetedigital.integration.calendar.CreateCalendarEventCommand;
+import br.com.gabinetedigital.integration.gmail.GmailGateway;
+import br.com.gabinetedigital.integration.gmail.GmailQuery;
 import br.com.gabinetedigital.task.*;
 import jakarta.validation.Validator;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.domain.*;
@@ -22,6 +31,18 @@ public class ToolRegistry {
     record TaskQuery(@NotNull TaskStatus status) {}
     record CompleteTaskQuery(@NotNull UUID taskId) {}
     record ResolveBusinessQuery(@NotBlank @Size(max=120) String reference,FinancialContext financialContext) {}
+    record CalendarEventsQuery(@NotBlank @Size(max=40) String startsAt,
+                               @NotBlank @Size(max=40) String endsAt,
+                               @NotBlank @Size(max=100) String timeZone) {}
+    record GmailMessagesQuery(@NotBlank @Size(max=40) String receivedAtOrAfter,
+                              @NotBlank @Size(max=40) String receivedBefore,
+                              @Min(1) @Max(20) int maxResults) {}
+    record CalendarEventInput(@NotBlank @Size(max=200) String title,
+                              @Size(max=1000) String description,
+                              String startsAt,
+                              String endsAt,
+                              String allDayDate,
+                              String timeZone) {}
     private final ObjectMapper mapper;
     private final Validator validator;
     private final BusinessService businesses;
@@ -29,19 +50,24 @@ public class ToolRegistry {
     private final ExpenseService expenseService;
     private final TaskRepository tasks;
     private final TaskService taskService;
+    private final CalendarGateway calendar;
+    private final GmailGateway gmail;
     private final ApprovalService approvals;
     private final ActionPolicyCatalog policies;
     private final List<Map<String,Object>> definitions;
     private final Map<String,Set<String>> fields = new LinkedHashMap<>();
+    private final ZoneId defaultTimeZone;
 
     @SuppressWarnings("unchecked")
     public ToolRegistry(ObjectMapper mapper, Validator validator, BusinessService businesses,
                         ExpenseRepository expenses, ExpenseService expenseService,
                         TaskRepository tasks, TaskService taskService, ActionPolicyCatalog policies,
-                        ApprovalService approvals) throws Exception {
+                        ApprovalService approvals, CalendarGateway calendar, GmailGateway gmail,
+                        @org.springframework.beans.factory.annotation.Value("${app.reminders.time-zone:America/Sao_Paulo}") String defaultTimeZone) throws Exception {
         this.mapper=mapper; this.validator=validator; this.businesses=businesses;
         this.expenses=expenses; this.expenseService=expenseService; this.tasks=tasks; this.taskService=taskService;
         this.policies=policies; this.approvals=approvals;
+        this.calendar=calendar; this.gmail=gmail; this.defaultTimeZone=ZoneId.of(defaultTimeZone);
         var resource=new ClassPathResource("ai/tools-v1.json");
         var root=mapper.readTree(resource.getContentAsString(StandardCharsets.UTF_8));
         var definitions=new ArrayList<Map<String,Object>>();
@@ -86,14 +112,22 @@ public class ToolRegistry {
                 return failure(call.name(),"Campos ausentes ou nao permitidos. Solicite os dados necessarios.");
             if (policy.autonomy()==ActionAutonomy.REQUIRES_APPROVAL) {
                 if (userId <= 0) return failure(call.name(),"Esta acao exige confirmação do usuario Telegram autorizado.");
-                var query=validated(args,CompleteTaskQuery.class);
-                var task=tasks.findById(query.taskId()).orElseThrow();
-                if (task.status!=TaskStatus.PENDING)
-                    return failure(call.name(),"A tarefa nao esta pendente e nao foi proposta para conclusao.");
                 if (call.callId()==null || call.callId().isBlank())
                     return failure(call.name(),"Identificador da proposta invalido.");
                 UUID actionId=UUID.nameUUIDFromBytes((requestId+":"+call.callId()).getBytes(StandardCharsets.UTF_8));
-                String parameters=mapper.writeValueAsString(Map.of("taskId",query.taskId().toString()));
+                String parameters;
+                if ("completeTask".equals(call.name())) {
+                    var query=validated(args,CompleteTaskQuery.class);
+                    var task=tasks.findById(query.taskId()).orElseThrow();
+                    if (task.status!=TaskStatus.PENDING)
+                        return failure(call.name(),"A tarefa nao esta pendente e nao foi proposta para conclusao.");
+                    parameters=mapper.writeValueAsString(Map.of("taskId",query.taskId().toString()));
+                } else if ("createCalendarEvent".equals(call.name())) {
+                    CalendarEventInput input=normalizeCalendarEvent(validated(args,CalendarEventInput.class));
+                    parameters=mapper.writeValueAsString(input);
+                } else {
+                    return failure(call.name(),"Esta ação ainda não possui executor disponível.");
+                }
                 var pending=approvals.propose(actionId,requestId,userId,call.name(),parameters);
                 return new Result(call.name(),true,"Aguardando sua confirmacao no Telegram.",
                     Map.of("pendingActionId",pending.id().toString(),"expiresAt",pending.expiresAt().toString()));
@@ -120,8 +154,29 @@ public class ToolRegistry {
                 case "listTasks" -> tasks.findByStatus(validated(args,TaskQuery.class).status(),PageRequest.of(0,50,Sort.by("id"))).getContent();
                 case "listExpenses" -> expenses.findByBusinessId(validated(args,BusinessQuery.class).businessId(),
                     PageRequest.of(0,50,Sort.by("occurredOn").descending().and(Sort.by("id")))).getContent();
+                case "getCalendarEvents" -> {
+                    CalendarEventsQuery query=validated(args,CalendarEventsQuery.class);
+                    Instant startsAt=OffsetDateTime.parse(query.startsAt()).toInstant();
+                    Instant endsAt=OffsetDateTime.parse(query.endsAt()).toInstant();
+                    if (!endsAt.isAfter(startsAt) || Duration.between(startsAt,endsAt).compareTo(Duration.ofDays(31))>0)
+                        throw new IllegalArgumentException("Janela de calendário inválida.");
+                    yield calendar.listEvents(new CalendarQuery(startsAt,endsAt,ZoneId.of(query.timeZone()),List.of()));
+                }
+                case "searchRecentEmails" -> {
+                    GmailMessagesQuery query=validated(args,GmailMessagesQuery.class);
+                    Instant startsAt=OffsetDateTime.parse(query.receivedAtOrAfter()).toInstant();
+                    Instant endsAt=OffsetDateTime.parse(query.receivedBefore()).toInstant();
+                    if (!endsAt.isAfter(startsAt) || Duration.between(startsAt,endsAt).compareTo(Duration.ofDays(7))>0)
+                        throw new IllegalArgumentException("Janela de e-mail inválida.");
+                    yield gmail.listRecentMessages(new GmailQuery(startsAt,endsAt,query.maxResults()));
+                }
                 default -> throw new IllegalArgumentException("Ferramenta nao permitida.");
             };
+            if(result instanceof IntegrationResult<?> integration) {
+                if(integration.status()==br.com.gabinetedigital.integration.IntegrationStatus.AVAILABLE)
+                    return new Result(call.name(),true,integration.message(),integration.value());
+                return failure(call.name(),integration.message());
+            }
             if(result instanceof BusinessResolution resolution)
                 return new Result(call.name(),resolution.status()==BusinessResolution.Status.RESOLVED,resolution.explanation(),resolution);
             return new Result(call.name(),true,isWrite(call.name())?"Registro salvo no banco local.":"Consulta realizada; limite de 50 registros.",result);
@@ -132,6 +187,25 @@ public class ToolRegistry {
         } catch (Exception ex) {
             return failure(call.name(),"Argumentos invalidos ou operacao indisponivel. Confira os dados antes de tentar novamente.");
         }
+    }
+    private CalendarEventInput normalizeCalendarEvent(CalendarEventInput input) {
+        if (input.description()!=null && input.description().length()>1000)
+            throw new IllegalArgumentException("Descrição do evento excede o limite.");
+        ZoneId zone=input.timeZone()==null || input.timeZone().isBlank()
+            ? defaultTimeZone : ZoneId.of(input.timeZone());
+        boolean timed=input.startsAt()!=null || input.endsAt()!=null;
+        boolean allDay=input.allDayDate()!=null;
+        if (timed==allDay) throw new IllegalArgumentException("Informe horário ou data de dia inteiro.");
+        if (timed) {
+            if (input.startsAt()==null || input.endsAt()==null)
+                throw new IllegalArgumentException("Horário inicial e final são obrigatórios.");
+            OffsetDateTime start=OffsetDateTime.parse(input.startsAt());
+            OffsetDateTime end=OffsetDateTime.parse(input.endsAt());
+            if (!end.isAfter(start)) throw new IllegalArgumentException("Horário final precisa ser posterior ao inicial.");
+            return new CalendarEventInput(input.title().strip(),input.description(),start.toString(),end.toString(),null,zone.getId());
+        }
+        LocalDate.parse(input.allDayDate());
+        return new CalendarEventInput(input.title().strip(),input.description(),null,null,input.allDayDate(),zone.getId());
     }
     private <T> T validated(JsonNode node,Class<T> type) {
         var value=mapper.treeToValue(node,type);

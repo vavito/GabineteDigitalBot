@@ -170,5 +170,56 @@
       "required": ["taskId"],
       "additionalProperties": false
     }
+  },
+  {
+    "type": "function",
+    "name": "getCalendarEvents",
+    "description": "Consulta eventos da Google Agenda em uma janela de até 31 dias. Use offsets ISO e o fuso informado. Não cria nem altera eventos.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "startsAt": { "type": "string", "description": "Início RFC3339 com offset, inclusivo" },
+        "endsAt": { "type": "string", "description": "Fim RFC3339 com offset, exclusivo" },
+        "timeZone": { "type": "string", "description": "Fuso IANA, por exemplo America/Sao_Paulo" }
+      },
+      "required": ["startsAt", "endsAt", "timeZone"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "searchRecentEmails",
+    "description": "Consulta até 20 e-mails da caixa de entrada em uma janela de até 7 dias, retornando remetente, assunto e trecho curto. Nunca envia nem altera e-mails.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "receivedAtOrAfter": { "type": "string", "description": "Início RFC3339 com offset, inclusivo" },
+        "receivedBefore": { "type": "string", "description": "Fim RFC3339 com offset, exclusivo" },
+        "maxResults": { "type": "integer", "minimum": 1, "maximum": 20 }
+      },
+      "required": ["receivedAtOrAfter", "receivedBefore", "maxResults"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "createCalendarEvent",
+    "description": "Propõe criar um evento na Google Agenda. Sempre exige aprovação no Telegram antes de executar. Para evento de dia inteiro, informe allDayDate e deixe startsAt/endsAt/timeZone nulos; para evento com horário, informe startsAt/endsAt com offset e timeZone IANA, e deixe allDayDate nulo.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Título curto do evento" },
+        "description": { "type": ["string", "null"], "description": "Detalhes objetivos ou null" },
+        "startsAt": { "type": ["string", "null"], "description": "Data e horário inicial RFC3339 com offset, ou null" },
+        "endsAt": { "type": ["string", "null"], "description": "Data e horário final RFC3339 com offset, ou null" },
+        "allDayDate": { "type": ["string", "null"], "description": "Data YYYY-MM-DD para evento de dia inteiro, ou null" },
+        "timeZone": { "type": ["string", "null"], "description": "Fuso IANA para evento com horário; null usa America/Sao_Paulo" }
+      },
+      "required": ["title", "description", "startsAt", "endsAt", "allDayDate", "timeZone"],
+      "additionalProperties": false
+    }
   }
 ]

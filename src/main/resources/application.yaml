@@ -52,6 +52,16 @@ app:
       api-key: ${SUPABASE_SECRET_KEY:${SUPABASE_SERVICE_ROLE_KEY:}}
   security:
     public-webhook-only: ${PUBLIC_WEBHOOK_ONLY:false}
+  google:
+    oauth:
+      enabled: ${GOOGLE_OAUTH_ENABLED:false}
+      client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
+      client-secret: ${GOOGLE_OAUTH_CLIENT_SECRET:}
+      redirect-uri: ${GOOGLE_OAUTH_REDIRECT_URI:}
+      start-token: ${GOOGLE_OAUTH_START_TOKEN:}
+      encryption-key-base64: ${GOOGLE_OAUTH_ENCRYPTION_KEY:}
+      allowed-email: ${GOOGLE_OAUTH_ALLOWED_EMAIL:}
+      state-ttl-seconds: ${GOOGLE_OAUTH_STATE_TTL_SECONDS:600}
   approval:
     ttl: ${APPROVAL_TTL:PT15M}
   reminders:

@@ -15,13 +15,21 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class PublicWebhookOnlyFilter extends OncePerRequestFilter {
     private static final String WEBHOOK_PATH = "/api/telegram/webhook";
     private static final String HEALTH_PATH = "/actuator/health";
+    private static final String GOOGLE_OAUTH_CALLBACK = "/api/integrations/google/oauth/callback";
+    private static final String GOOGLE_OAUTH_START = "/api/integrations/google/oauth/start";
+    private static final String GOOGLE_OAUTH_STATUS = "/api/integrations/google/oauth/status";
+    private static final String GOOGLE_OAUTH_DISCONNECT = "/api/integrations/google/oauth/disconnect";
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
         throws ServletException, IOException {
         boolean webhook = "POST".equals(request.getMethod()) && WEBHOOK_PATH.equals(request.getServletPath());
         boolean health = "GET".equals(request.getMethod()) && HEALTH_PATH.equals(request.getServletPath());
-        if (!webhook && !health) {
+        boolean googleCallback = "GET".equals(request.getMethod()) && GOOGLE_OAUTH_CALLBACK.equals(request.getServletPath());
+        boolean googleStart = "POST".equals(request.getMethod()) && GOOGLE_OAUTH_START.equals(request.getServletPath());
+        boolean googleStatus = "GET".equals(request.getMethod()) && GOOGLE_OAUTH_STATUS.equals(request.getServletPath());
+        boolean googleDisconnect = "POST".equals(request.getMethod()) && GOOGLE_OAUTH_DISCONNECT.equals(request.getServletPath());
+        if (!webhook && !health && !googleCallback && !googleStart && !googleStatus && !googleDisconnect) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
             response.setHeader("Cache-Control", "no-store");
             return;

@@ -6,7 +6,7 @@
 - `.dockerignore`: impede que `.env`, saídas locais, documentação e a pasta `work` entrem na imagem.
 - `render.yaml`: Blueprint inicial de teste; credenciais são solicitadas pelo painel do Render (`sync: false`) e não ficam no repositório.
 
-O serviço escuta em `0.0.0.0` e usa a variável `PORT` fornecida pelo Render. O modo `PUBLIC_WEBHOOK_ONLY=true` deixa acessíveis apenas o webhook e `GET /actuator/health`; o healthcheck não expõe detalhes. Desde 24/10/2026, Telegram, worker e anexos estão ativos no Render para validação controlada, com Storage privado Supabase. `TELEGRAM_SEND_ENABLED=false`, `TELEGRAM_NOTIFICATIONS_ENABLED=false`, `SUMMARY_ENABLED=false` e `AI_PROVIDER=simulated` mantêm envios automáticos, resumo e chamadas pagas desligados.
+O serviço escuta em `0.0.0.0` e usa a variável `PORT` fornecida pelo Render. O modo `PUBLIC_WEBHOOK_ONLY=true` libera o webhook, o callback OAuth Google, os endpoints OAuth protegidos por bearer token e `GET /actuator/health`; o healthcheck não expõe detalhes. Desde 24/10/2026, Telegram, worker e anexos estão ativos no Render para validação controlada, com Storage privado Supabase. `TELEGRAM_SEND_ENABLED=false`, `TELEGRAM_NOTIFICATIONS_ENABLED=false`, `SUMMARY_ENABLED=false` e `AI_PROVIDER=simulated` mantêm envios automáticos, resumo e chamadas pagas desligados. OAuth Google também permanece desligado até configurar as credenciais. Consulte [GOOGLE_INTEGRATION.md](GOOGLE_INTEGRATION.md) antes de conectar a conta do cliente.
 
 ## Configuração
 
@@ -14,6 +14,7 @@ O serviço escuta em `0.0.0.0` e usa a variável `PORT` fornecida pelo Render. O
 2. No painel do Supabase, abrir **Connect** e obter os dados do Postgres. Para backend Render em rede IPv4, usar o **Session pooler**. No Render, configurar as variáveis nativas `SPRING_DATASOURCE_URL` (`jdbc:postgresql://HOST:5432/postgres?sslmode=require`), `SPRING_DATASOURCE_USERNAME` (`gabinete_bot.<project-ref>`) e `SPRING_DATASOURCE_PASSWORD` em campos separados. O host deve ser copiado do painel; o usuário deste aplicativo é a role exclusiva `gabinete_bot`, seguida do ponto e referência do projeto exigidos pelo pooler. A senha fica literal no campo separado, sem aspas e sem codificação de URL. O desenvolvimento local continua usando `DB_URL`, `DB_USERNAME` e `DB_PASSWORD` do `.env`.
 3. Criar o Blueprint a partir do repositório e preencher os segredos solicitados no painel. Não importar o `.env` completo, pois ele contém credenciais locais e configurações de desenvolvimento.
 4. O webhook HTTPS foi registrado em 24/10/2026 com segredo e somente atualizações `message`; a atualização pendente foi recebida sem descartes. A rota autenticada passou pela sondagem e um PDF real foi recebido, validado e gravado no bucket privado. A consulta ao banco confirmou `STORED`; Telegram reportou zero atualizações pendentes e nenhum erro.
+5. Quando o projeto Google OAuth estiver configurado, defina os segredos `GOOGLE_OAUTH_*` diretamente no painel e habilite `GOOGLE_OAUTH_ENABLED=true`. O primeiro deploy com o código desta integração executará a migração V19. Gere o link com o endpoint protegido `/api/integrations/google/oauth/start`; não coloque o token de início no bot ou numa URL pública.
 
 ## Limite do plano Free
 

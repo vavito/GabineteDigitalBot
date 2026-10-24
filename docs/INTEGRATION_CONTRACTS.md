@@ -1,7 +1,5 @@
 # Contratos das integrações
 
-Esta etapa define as portas Java para Google Agenda, Gmail e planilhas. As implementações reais e a autorização Google ficam para etapas posteriores, quando a conta do cliente e os recursos escolhidos forem autorizados. Nenhum acesso externo é iniciado por estes contratos.
-
 ## Resultado comum
 
 `IntegrationResult<T>` distingue:
@@ -12,13 +10,23 @@ Esta etapa define as portas Java para Google Agenda, Gmail e planilhas. As imple
 
 Resultados não disponíveis não podem conter dados. O campo `simulated` identifica explicitamente dados fictícios. Os gateways simulados são classes comuns, não beans Spring: não substituem uma implementação real nem entram por acidente no resumo de produção.
 
-## Agenda
+## Google Agenda
 
-`CalendarGateway.listEvents(CalendarQuery)` recebe uma janela semiaberta de instantes, o fuso usado para interpretar eventos de dia inteiro e, opcionalmente, IDs dos calendários autorizados. Sem IDs explícitos, a implementação consulta o calendário padrão autorizado. `CalendarEvent` mantém horário como instantes e evento de dia inteiro como datas locais; o formato evita deslocar eventos ao cruzar fusos. O contrato é somente leitura.
+`GoogleCalendarApiGateway` lê eventos do calendário padrão por uma janela semiaberta de instantes e converte eventos de dia inteiro preservando datas locais. A leitura percorre páginas, até 500 eventos por calendário. A ferramenta de IA permite consultas de até 31 dias.
+
+Criação de eventos também está implementada. A IA cria uma proposta de ação; o evento só é inserido após o usuário autorizado aprovar no Telegram. O identificador remoto é determinístico para permitir uma repetição segura. Atualização e exclusão de eventos não estão habilitadas.
+
+O OAuth usa `calendar.events.owned`, necessário para ler e criar eventos nos calendários que pertencem à conta. A permissão Google também permite alterar e excluir eventos, mas o backend não oferece essas operações. Não é solicitado acesso aos outros calendários compartilhados.
 
 ## Gmail
 
-`GmailGateway.listRecentMessages(GmailQuery)` limita a consulta a uma janela e a no máximo 100 mensagens. O resultado contém ID da mensagem e conversa, remetente, assunto, data de recebimento e trecho limitado a 1.000 caracteres. Não inclui corpo completo, anexos nem operações de envio/alteração. Os critérios para identificar e-mails relevantes ainda serão ajustados com exemplos do cliente; o contrato não presume que toda mensagem recebida seja relevante.
+`GoogleGmailApiGateway` pesquisa mensagens da caixa de entrada por período, no máximo 25 por chamada. Retorna remetente, assunto, data e trecho curto; não expõe corpo completo, anexos, envio nem alteração de mensagens. A ferramenta de IA limita o intervalo a sete dias e 20 e-mails. O filtro inicial omite categorias Promoções, Social e Fóruns; a relevância será refinada com exemplos do cliente.
+
+Para obter o trecho curto, a chamada `messages.get` pede somente `id`, `threadId`, `internalDate`, `snippet` e cabeçalhos selecionados por uma máscara de campos. Corpo, partes MIME e anexos não são baixados para o objeto usado pelo assistente.
+
+O resumo diário consulta os eventos do dia e mensagens recebidas nas últimas 24 horas. Ele permanece desligado no Render até a política de retenção D8 e o uso de dados Google serem confirmados. O resumo atual não usa LLM, mas persiste um snapshot com trechos de e-mail e pode entregá-los pelo Telegram. Mensagens consultadas em conversa podem aparecer no histórico persistido e seus trechos podem ser enviados à OpenAI para responder ao pedido do cliente. Isso precisa estar explicado ao cliente e ele deve concordar antes de usar essas funções.
+
+`gmail.readonly` é escopo restrito. O Google lista resumos de e-mail com IA como caso de uso de produtividade permitido. A documentação Google diz que apps que acessam dados restritos por servidor de terceiros precisam de avaliação anual de segurança; o Google também lista uso pessoal com poucos usuários como exceção de verificação, então a aplicabilidade exata ao piloto deste cliente precisa ser confirmada antes de uso contínuo. O modo Testing expira autorizações após sete dias para estes escopos. Confira o guia [Google OAuth/Gmail](GOOGLE_INTEGRATION.md) antes de ativar acesso persistente.
 
 ## Escopo financeiro corrigido pelo cliente
 
@@ -31,13 +39,10 @@ Resultados não disponíveis não podem conter dados. O campo `simulated` identi
 
 Os simuladores de cada gateway aceitam fixtures fornecidas pelo código de desenvolvimento e devolvem `simulated=true`. Nunca use dados reais do cliente como fixture versionada.
 
-## Próximos passos
+## Estado e próximos passos
 
-1. Definir e construir o fluxo financeiro de negócios; solicitar a planilha pessoal existente e acesso autorizado apenas se ela for integrar a primeira entrega.
-2. Definir em S6.3 a fonte responsável por cada conjunto financeiro, reconciliação e prevenção de duplicidade antes de habilitar escrita.
-3. Configurar OAuth Google em S6.4 com escopos mínimos de leitura para Agenda/Gmail/Sheets.
-4. Implementar os adaptadores reais, conectá-los ao `summary` e refinar a seleção de e-mails com o cliente.
-
-## Limites desta entrega
-
-As implementações reais não estão presentes nesta tarefa. Agenda, Gmail e planilhas continuam `DISCONNECTED` no resumo; não há OAuth, acesso a dados do cliente, escrita financeira, envio de e-mail ou sincronização.
+- OAuth, persistência criptografada dos tokens, leitura de Gmail/Agenda, criação aprovada de eventos e inclusão dessas fontes no resumo estão implementados localmente.
+- Falta criar as credenciais OAuth no Google Cloud, configurá-las como segredos no Render e obter o consentimento do cliente. Veja `GOOGLE_INTEGRATION.md`.
+- Depois do OAuth, validar conexão, consultas e criação aprovada de um evento com a conta do cliente antes de habilitar resumo agendado.
+- O fluxo financeiro de negócios/planilha Apps Script será definido em S6.2 e construído depois destas integrações Google. A planilha pessoal continua sendo uma fonte separada e requer compartilhamento autorizado ou amostra anonimizada.
+- S6.3 precisa definir fonte financeira principal, reconciliação e prevenção de duplicidade antes de qualquer escrita.

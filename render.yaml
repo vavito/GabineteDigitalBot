@@ -51,5 +51,19 @@ services:
         sync: false
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
+      - key: GOOGLE_OAUTH_ENABLED
+        value: "false"
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_REDIRECT_URI
+        value: https://gabinete-digital-bot.onrender.com/api/integrations/google/oauth/callback
+      - key: GOOGLE_OAUTH_START_TOKEN
+        sync: false
+      - key: GOOGLE_OAUTH_ENCRYPTION_KEY
+        sync: false
+      - key: GOOGLE_OAUTH_ALLOWED_EMAIL
+        sync: false
       - key: OPENAI_API_KEY
         sync: false

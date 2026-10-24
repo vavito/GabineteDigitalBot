@@ -203,7 +203,7 @@ public class TelegramMessageWorker {
 
     private Optional<UUID> pendingActionId(br.com.gabinetedigital.ai.AssistantResult result) {
         for (var toolResult : result.toolResults()) {
-            if (!"completeTask".equals(toolResult.name()) || !toolResult.success() || toolResult.data() == null)
+            if (!toolResult.success() || toolResult.data() == null)
                 continue;
             try {
                 var data = objectMapper.valueToTree(toolResult.data());

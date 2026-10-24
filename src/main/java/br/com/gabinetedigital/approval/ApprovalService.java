@@ -2,6 +2,9 @@ package br.com.gabinetedigital.approval;
 
 import br.com.gabinetedigital.ai.ActionAutonomy;
 import br.com.gabinetedigital.ai.ActionPolicyCatalog;
+import br.com.gabinetedigital.integration.IntegrationStatus;
+import br.com.gabinetedigital.integration.calendar.CalendarGateway;
+import br.com.gabinetedigital.integration.calendar.CreateCalendarEventCommand;
 import br.com.gabinetedigital.task.TaskRepository;
 import br.com.gabinetedigital.task.TaskService;
 import br.com.gabinetedigital.task.TaskStatus;
@@ -12,6 +15,9 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -32,16 +38,19 @@ public class ApprovalService {
     private final ActionPolicyCatalog policies;
     private final TaskRepository tasks;
     private final TaskService taskService;
+    private final CalendarGateway calendar;
     private final Duration ttl;
 
     public ApprovalService(JdbcTemplate jdbc, ObjectMapper mapper, ActionPolicyCatalog policies,
                            TaskRepository tasks, TaskService taskService,
+                           CalendarGateway calendar,
                            @Value("${app.approval.ttl:PT15M}") Duration ttl) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.policies = policies;
         this.tasks = tasks;
         this.taskService = taskService;
+        this.calendar = calendar;
         if (ttl == null || ttl.isZero() || ttl.isNegative() || ttl.compareTo(Duration.ofHours(24)) > 0)
             throw new IllegalArgumentException("A validade da aprovacao deve ser maior que zero e no maximo 24 horas.");
         this.ttl = ttl;
@@ -126,19 +135,75 @@ public class ApprovalService {
                 ApprovalOutcome.CANCELLED, "Solicitação cancelada; nada foi executado.");
         }
 
-        if (!"completeTask".equals(action.actionName()))
-            throw new IllegalStateException("Ainda não há executor habilitado para esta operação.");
+        return switch (action.actionName()) {
+            case "completeTask" -> completeTask(action, now);
+            case "createCalendarEvent" -> createCalendarEvent(action, now);
+            default -> throw new IllegalStateException("Ainda não há executor habilitado para esta operação.");
+        };
+    }
+
+    private ApprovalResolution completeTask(PendingAction action, Instant now) {
         UUID taskId = taskId(action.parametersJson());
         var task = tasks.findByIdForUpdate(taskId).orElse(null);
         if (task == null || task.status != TaskStatus.PENDING) {
-            updateStatus(id, PendingActionStatus.CANCELLED, now);
+            updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
             return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now),
                 ApprovalOutcome.STALE, "A tarefa não está mais pendente; nada foi alterado.");
         }
         taskService.complete(taskId);
-        updateStatus(id, PendingActionStatus.EXECUTED, now);
+        updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
         return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
             ApprovalOutcome.EXECUTED, "Tarefa concluída: " + task.description);
+    }
+
+    private ApprovalResolution createCalendarEvent(PendingAction action, Instant now) {
+        CalendarEventParameters parameters = calendarParameters(action.parametersJson());
+        Instant startsAt = parameters.startsAt() == null ? null : OffsetDateTime.parse(parameters.startsAt()).toInstant();
+        Instant endsAt = parameters.endsAt() == null ? null : OffsetDateTime.parse(parameters.endsAt()).toInstant();
+        LocalDate allDayDate = parameters.allDayDate() == null ? null : LocalDate.parse(parameters.allDayDate());
+        ZoneId timeZone = ZoneId.of(parameters.timeZone());
+        String eventId = sha256(action.id().toString()).substring(0, 32);
+        var result = calendar.createEvent(new CreateCalendarEventCommand(eventId, parameters.title(),
+            parameters.description(), startsAt, endsAt, allDayDate, timeZone));
+        if (result.status() == IntegrationStatus.DISCONNECTED)
+            return new ApprovalResolution(action, ApprovalOutcome.BLOCKED,
+                "A Agenda Google está desconectada. Reconecte a conta e aprove novamente antes de o pedido expirar.");
+        if (result.status() == IntegrationStatus.ERROR)
+            return new ApprovalResolution(action, ApprovalOutcome.RETRYABLE_FAILURE,
+                "Não consegui confirmar a criação do evento. Confira a Agenda e toque em Aprovar novamente se ele não estiver lá.");
+        updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
+        return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
+            ApprovalOutcome.EXECUTED, "Evento criado na Agenda: " + result.value().title());
+    }
+
+    private CalendarEventParameters calendarParameters(String parametersJson) {
+        try {
+            JsonNode parameters = mapper.readTree(parametersJson);
+            Set<String> expected = Set.of("title", "description", "startsAt", "endsAt", "allDayDate", "timeZone");
+            var names = new HashSet<String>();
+            if (parameters != null && parameters.isObject()) parameters.propertyNames().forEach(names::add);
+            if (parameters == null || !parameters.isObject() || !names.equals(expected))
+                throw new IllegalArgumentException("Parâmetros de evento inválidos.");
+            String title = parameters.path("title").asString("");
+            String description = parameters.path("description").isNull() ? null : parameters.path("description").asString("");
+            String startsAt = parameters.path("startsAt").isNull() ? null : parameters.path("startsAt").asString("");
+            String endsAt = parameters.path("endsAt").isNull() ? null : parameters.path("endsAt").asString("");
+            String allDayDate = parameters.path("allDayDate").isNull() ? null : parameters.path("allDayDate").asString("");
+            String timeZone = parameters.path("timeZone").asString("");
+            if (title.isBlank() || title.length() > 200 || (description != null && description.length() > 1000)
+                || timeZone.isBlank()) throw new IllegalArgumentException("Parâmetros de evento inválidos.");
+            boolean timed = startsAt != null || endsAt != null;
+            boolean allDay = allDayDate != null;
+            if (timed == allDay || (timed && (startsAt == null || endsAt == null)))
+                throw new IllegalArgumentException("Parâmetros de horário inválidos.");
+            if (timed && !OffsetDateTime.parse(endsAt).isAfter(OffsetDateTime.parse(startsAt)))
+                throw new IllegalArgumentException("Horário final precisa ser posterior ao inicial.");
+            if (allDay) LocalDate.parse(allDayDate);
+            ZoneId.of(timeZone);
+            return new CalendarEventParameters(title, description, startsAt, endsAt, allDayDate, timeZone);
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Parâmetros da proposta de evento inválidos.");
+        }
     }
 
     private Optional<PendingAction> findById(UUID id) {
@@ -232,6 +297,9 @@ public class ApprovalService {
     }
 
     public enum ApprovalDecision { APPROVE, CANCEL }
-    public enum ApprovalOutcome { EXECUTED, CANCELLED, EXPIRED, STALE, ALREADY_RESOLVED, NOT_FOUND }
+    private record CalendarEventParameters(String title, String description, String startsAt,
+                                           String endsAt, String allDayDate, String timeZone) {}
+    public enum ApprovalOutcome { EXECUTED, CANCELLED, EXPIRED, STALE, ALREADY_RESOLVED, NOT_FOUND,
+        BLOCKED, RETRYABLE_FAILURE }
     public record ApprovalResolution(PendingAction action, ApprovalOutcome outcome, String message) {}
 }

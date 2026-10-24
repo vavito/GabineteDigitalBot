@@ -1,6 +1,6 @@
 # Política de anexos
 
-Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. A S5.1 está concluída. O código-base da S5.2 foi implementado; o bucket privado Supabase foi validado e o fluxo no Render está ativado para um teste real pelo Telegram. A validação final de recebimento de arquivo ainda está pendente.
+Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. S5.1 e S5.2 estão concluídas. O bucket privado Supabase e o fluxo real de recebimento pelo Telegram foram validados com um PDF de teste, armazenado como objeto privado.
 
 ## Armazenamento e acesso
 

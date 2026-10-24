@@ -29,11 +29,11 @@ services:
         value: disabled
       - key: SUPABASE_STORAGE_BUCKET
         value: gabinete-attachments
-      - key: DB_URL
+      - key: SPRING_DATASOURCE_URL
         sync: false
-      - key: DB_USERNAME
+      - key: SPRING_DATASOURCE_USERNAME
         sync: false
-      - key: DB_PASSWORD
+      - key: SPRING_DATASOURCE_PASSWORD
         sync: false
       - key: SUPABASE_URL
         sync: false

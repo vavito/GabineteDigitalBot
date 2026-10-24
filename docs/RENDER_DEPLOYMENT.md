@@ -55,3 +55,15 @@ O webhook estava correto e sem atualizações pendentes no Telegram. As mensagen
 AI_PROVIDER=openai e TELEGRAM_SEND_ENABLED=true foram reaplicados ao serviço, com Telegram/worker habilitados e as funções de áudio, extração e análise de PDF restauradas. As flags operacionais passaram a sync: false no Blueprint; o serviço mantém os valores efetivos e sincronizações futuras não restauram a simulação. Resumo e notificações agendadas continuam desligados.
 
 O render.yaml passou no JSON Schema oficial. Deploy dep-dbej1s8m7kps73e27i5g, commit 00d3c00, live às 19h31; health externo UP. As duas respostas pendentes passaram para SENT com recibos reais Telegram 64 e 65. Seu conteúdo antigo continua sendo do modo simulado; um novo pedido deve validar a interpretação pela OpenAI e as consultas Google. Não houve exclusão ou reexecução dos pedidos anteriores.
+## Consultas Google corrigidas em 24/10/2026
+
+A falha da Agenda vinha de uma URL absoluta passada como path ao UriBuilder. No Gmail, a busca previamente codificada era passada à sobrecarga String do RestClient, que codificava novamente os espaços; a leitura dos metadados também usava uma URL absoluta como path. A correção usa UriComponentsBuilder.fromUriString e entrega objetos URI ao cliente, incluindo expansão segura de IDs e tokens de paginação.
+
+Cinco testes passaram: três de requisição (Agenda paginada com token contendo caracteres reservados, Gmail com metadados e busca realmente vazia) e os dois de OAuth já existentes. A validação com os adaptadores Java corrigidos e a conexão autorizada do cliente retornou Agenda AVAILABLE/count=0 para o calendário principal nos sete dias seguintes e Gmail AVAILABLE/count=1 para uma busca limitada a uma mensagem nos sete dias anteriores. Os mesmos filtros de caixa de entrada e categorias foram preservados. O diagnóstico exibiu somente status e contagens, sem conteúdo de e-mails, eventos ou credenciais; não criou eventos nem enviou e-mails.
+
+Referência do comportamento de codificação: https://docs.spring.io/spring-framework/reference/integration/rest-clients.html#rest-restclient
+O deploy dep-dbej6n15efls73b3vjd0 publicou b7fd956 e ficou live às 19h44 em 24/10/2026. Health externo UP confirmado. A validação dos adaptadores reais acima foi executada com esse mesmo código; a criação de evento aprovado e a confirmação das leituras pelo Telegram continuam em validação.
+
+## Recebimento dos botões Telegram em 24/10/2026
+
+O botão de aprovação não chegava ao backend: getWebhookInfo mostrava allowed_updates contendo somente message. O registro foi corrigido para message e callback_query, preservando o segredo e sem descartar atualizações pendentes. A API confirmou a alteração e getWebhookInfo retornou os dois tipos, sem erros. A proposta createCalendarEvent existente permanecia PENDING e dentro da validade; o usuário precisa tocar novamente em Aprovar para enviar um novo callback. Nenhuma decisão foi executada pelo diagnóstico.

@@ -18,6 +18,8 @@ Também exige token, segredo e usuário autorizado válidos. O destinatário vem
 
 `SUMMARY_ENABLED=true` mantém a composição de novos snapshots às 07h de São Paulo. `TELEGRAM_WORKER_ENABLED` controla o processamento de mensagens recebidas; não é necessário para consultar agendamentos já existentes. O webhook HTTPS é necessário para receber mensagens e callbacks, enquanto o envio proativo usa o Bot API.
 
+Ao registrar ou atualizar o webhook, inclua `allowed_updates: ["message", "callback_query"]`, preserve o segredo configurado e use `drop_pending_updates=false`. Receber apenas `message` faz o bot responder às mensagens, mas impede o processamento dos botões Aprovar/Cancelar. Confira o valor efetivo com `getWebhookInfo`.
+
 Desligar `TELEGRAM_NOTIFICATIONS_ENABLED` interrompe a criação de novas entregas agendadas. Entregas que já estão na fila podem continuar sendo enviadas se o sender estiver ligado; para pausar todos os envios Telegram, desligue `TELEGRAM_SEND_ENABLED`.
 
 ## Atrasos — valores provisórios de desenvolvimento

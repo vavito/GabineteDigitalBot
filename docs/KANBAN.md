@@ -1,0 +1,197 @@
+# Kanban do Gabinete Digital
+
+Última atualização: 24/10/2026.
+
+Este é o quadro de referência para tarefas, sprints e dependências do projeto. Os números das sprints indicam uma ordem proposta de entrega, sem compromisso de duração ou datas. Trabalho independente pode avançar em outra sprint quando houver bloqueios de acesso.
+
+## Como atualizar
+
+- Cada tarefa tem um ID permanente, como `S2.1`. Use esse ID nas conversas e commits.
+- Atualize o status na linha da tarefa; os cartões não devem ser duplicados entre sprints.
+- **Backlog:** planejado, ainda não selecionado ou com dependências internas pendentes.
+- **Pronto:** pode começar com as informações e recursos disponíveis.
+- **Em andamento:** implementação iniciada. Manter preferencialmente uma tarefa por vez.
+- **Em validação:** implementação pronta, verificando o critério de aceite.
+- **Bloqueado:** falta uma condição externa identificada. Registre a dependência correspondente.
+- **Concluído:** critério de aceite verificado, com evidência na coluna de dependências ou registro de progresso.
+- **Adiado:** fora da primeira entrega, sem compromisso de implementação.
+
+Uma tarefa que funciona apenas com simulação não conclui a tarefa de integração real. Ao receber um acesso, atualize o registro de dependências e reavalie as tarefas bloqueadas. Não registre chaves, tokens, senhas nem documentos pessoais neste quadro.
+
+## Visão das sprints
+
+| Sprint | Entrega | Situação |
+| --- | --- | --- |
+| S1 | Base Java e API de domínio | Base e fluxos validados em PostgreSQL 17; refino de DTOs e exemplos pendente |
+| S2 | Conversa por texto e ferramentas de IA | Memória, apelidos e métricas validados; avaliação ampla pendente |
+| S3 | Trabalhos persistentes, lembretes e `summary` | Fila, agendamentos e snapshots entregues; janelas de atraso configuráveis; ciência de alertas e política final pendentes |
+| S4 | Telegram e aprovações | Texto, aprovações e entregas agendadas implementados; piloto real e regras finais pendentes |
+| S5 | Áudio, comprovantes e `document-extraction` | S5.1 concluída; Storage da S5.2 validado; fluxo Telegram continua desligado e em validação |
+| S6 | Planilhas, Google Agenda e Gmail | Acessos e definição das fontes pendentes |
+| S7 | Operação e piloto com o cliente | Planejada após fluxos essenciais e proteção de acesso |
+
+A S4.6 está implementada e em validação: lembretes cadastrados e snapshots concluídos geram entregas únicas, com expiração, cancelamento antes do envio e destinatário restrito ao usuário autorizado. O produtor automático exige `TELEGRAM_NOTIFICATIONS_ENABLED=true`, além da ativação do Telegram e do sender; permanece desligado. As janelas de desenvolvimento são uma hora para lembretes e seis horas para o resumo após as 07h, sujeitas à confirmação em D7. O teste HTTPS temporário anterior foi encerrado a pedido do usuário; o teste real das notificações ainda não foi feito. Ver `TELEGRAM_NOTIFICATIONS.md`. As fontes locais de tarefas, lembretes e despesas alimentam o snapshot; planilhas, Gmail, Agenda e prazos jurídicos seguem desconectados. O teto mensal de IA continua em zero até definição do valor.
+
+## S1  Base e API de domínio
+
+Objetivo: executar e verificar o núcleo sem LLM ou contas externas.
+
+| ID | Status | Tarefa | Critério de aceite | Dependências e evidências |
+| --- | --- | --- | --- | --- |
+| S1.1 | Concluído | Criar projeto Java 21, Spring Boot e Maven Wrapper | Compilação e JAR executável gerados | Build e empacotamento concluídos |
+| S1.2 | Concluído | Estruturar módulos e documentar arquitetura | Pacotes por funcionalidade, `summary` e `documentextraction` definidos | Código e `ARCHITECTURE.md` |
+| S1.3 | Concluído | Configurar banco, Flyway e perfis | Migração executa e Hibernate valida o esquema no teste | H2 em modo PostgreSQL; Compose e variáveis disponíveis |
+| S1.4 | Concluído | Cadastrar e listar negócios e contextos financeiros | API permite separar contextos e criar negócios | Testes HTTP existentes |
+| S1.5 | Concluído | Registrar e consultar despesas por negócio | Valores válidos, negócio obrigatório e reenvio sem duplicação | Testes HTTP de isolamento, rejeição e conflito |
+| S1.6 | Concluído | Criar, listar e concluir tarefas | Conclusão persiste e reenvio não reabre tarefa | Testes HTTP; cinco testes totais passaram na base |
+| S1.7 | Concluído | Validar migração e fluxos em PostgreSQL real | Executar os fluxos essenciais em PostgreSQL e registrar o resultado | Suite com 34 testes passou usando PostgreSQL 17 isolado para os servicos e HTTP; migracoes V1–V3 aplicadas |
+| S1.8 | Pronto | Separar contratos de resposta das entidades JPA e organizar serviço de negócios | Controllers usam DTOs; regras de criação ficam no serviço; comportamento HTTP preservado | BusinessService e DTOs de negocios entregues na S2.5; faltam respostas de despesas e tarefas antes de exposicao publica |
+| S1.9 | Pronto | Preparar dados e pedidos fictícios reutilizáveis | Exemplos reproduzíveis cobrem negócio, despesa e tarefa sem dados reais | `API.md` já contém exemplos; ampliar para avaliação de IA |
+
+## S2  Conversa por texto e ferramentas de IA
+
+Objetivo: receber um pedido de texto, esclarecer lacunas e executar operações de domínio corretamente.
+
+| ID | Status | Tarefa | Critério de aceite | Dependências e evidências |
+| --- | --- | --- | --- | --- |
+| S2.1 | Concluído | Definir `LlmGateway` e adaptador simulado | Fluxo pode ser exercitado sem chave, cobrança ou rede | Testes de fluxo simulado passaram; comandos em `AI.md` |
+| S2.2 | Concluído | Versionar instruções e definir ferramentas | Contratos de despesas, tarefas e consultas têm campos, regras e erros explícitos | `instructions-v1.txt`, `tools-v1.json` e validação backend |
+| S2.3 | Concluído | Implementar execução controlada de ferramentas | Argumentos e permissões validados; resposta só afirma sucesso após execução real | Testes de ferramentas, precisão, reenvio, limite de escrita e falha após gravação passaram |
+| S2.4 | Concluído | Persistir conversa, contexto e esclarecimentos | Pedido incompleto pode continuar em outra mensagem sem perder o assunto | conversationId, historico limitado e isolamento testados; OpenAI criou tarefa apos resposta Alta e reinicio; reenvio nao duplicou |
+| S2.5 | Concluído | Identificar negócios e contextos por nomes alternativos | Referência inequívoca é resolvida; nomes ambíguos geram pergunta | Aliases explicitos, normalizacao, filtro de contexto e bloqueio de escrita implementados; OpenAI perguntou entre dois negocios e criou a tarefa no escritorio apos esclarecimento |
+| S2.6 | Concluído | Escolher provedor e conectar adaptador real | Um pedido de texto percorre a API real com credencial fora do repositório | Teste real HTTP 200, provider openai, gpt-6-luna, COMPLETED e listBusinesses bem-sucedida; chave fora do codigo |
+| S2.7 | Concluído | Medir consumo e limitar execução | Registrar tokens informados, modelo, esforço, duração e custo estimado; limitar chamadas, tempo e orçamento configurável | V6 aplicada no PostgreSQL local; `GET /api/assistant/usage` e consulta OpenAI concluídos: 2 chamadas, 2.215 tokens de entrada, 24 de saída e US$ 0,0002335 estimados; teto mensal permanece desativado (`0.00`) até definição do valor |
+| S2.8 | Concluído | Montar conjunto inicial de avaliação | Casos fictícios cobrem pedido completo, ambiguidade, falha, reenvio e tentativa de ação não autorizada | Corpus JSON versionado com 13 casos; teste local valida estrutura e categorias; regras de backend já cobertas por testes determinísticos; sem chamadas pagas |
+| S2.9 | Concluído | Validar o fluxo de texto de ponta a ponta com o modelo | Rodada em banco isolado avalia os cenários e confirma argumentos, gravações, esclarecimentos e respostas | 12 cenários passaram com Luna `xhigh` em H2 descartável; 28.940/1.997 tokens e US$ 0,0038925 estimados; resultado em `EVALUATION_RESULTS.md`; testes padrão não fazem chamadas pagas |
+
+## S3  Trabalhos persistentes e resumo diário
+
+Objetivo: executar operações demoradas e compromissos agendados sem depender da conversa aberta.
+
+| ID | Status | Tarefa | Critério de aceite | Dependências e evidências |
+| --- | --- | --- | --- | --- |
+| S3.1 | Concluído | Implementar fila de trabalhos no PostgreSQL | Reserva transacional, tentativas limitadas e recuperação após reinício | Migração V7; seis testes H2 e teste de 32 reservas concorrentes em PostgreSQL 17 isolado passaram |
+| S3.2 | Concluído | Persistir entregas e tratar falhas de envio | Reprocessamento tem chave idempotente; resultado incerto de envio externo tem tratamento explícito | Migração V8; dez testes H2; PostgreSQL 17 isolado confirmou idempotência concorrente e 32 reservas sem duplicação; transporte simulado |
+| S3.3 | Concluído | Criar e consultar lembretes | Agendamentos sobrevivem a reinício e respeitam o fuso definido | V9; testes H2/HTTP/PostgreSQL; envio ligado à fila pela S4.6, desligado por padrão; recorrência e antecedências pendentes |
+| S3.4 | Concluído | Definir fontes do resumo e adaptadores simulados | Contratos distinguem dados presentes, fonte desconectada e erro | Oito fontes nomeadas; coleta isola falhas e marca dados simulados; cinco testes locais passaram; nenhum adaptador externo conectado |
+| S3.5 | Concluído | Agendar e compor `summary` às 07h | Uma execução persistida por data em `America/Sao_Paulo`; snapshot registra dados ou estado de cada fonte | V10 e testes de concorrência; fontes locais ativas; snapshots ligados à entrega pela S4.6; fontes externas desconectadas |
+| S3.6 | Em andamento | Tratar atrasos e alertas relevantes | Política para execução atrasada, falha e ciência de alertas definida e testada | S4.6 implementa validade persistente, registro de atrasos ignorados e falhas incertas sem reenvio; valores de desenvolvimento 1h/6h; decisão final, ciência e escalonamento dependem de D7 |
+
+## S4  Telegram e aprovações
+
+Objetivo: usar um bot de desenvolvimento com operações controladas e acesso restrito.
+
+| ID | Status | Tarefa | Critério de aceite | Dependências e evidências |
+| --- | --- | --- | --- | --- |
+| S4.1 | Concluído | Criar bot de desenvolvimento no BotFather | Token configurado como segredo e usuário de teste identificado | Bot `@gabinetevirtualbot` criado; token validado sem exibi-lo; segredo e ID autorizado gravados no `.env`; não alterar o bot financeiro atual |
+| S4.2 | Concluído | Implementar entrada Telegram com testes locais | Validar origem e usuário; deduplicar atualizações; persistir antes de confirmar recebimento | Endpoint `/api/telegram/webhook`, segredo Telegram, allowlist e fila `TELEGRAM.UPDATE`; V11; seis testes HTTP e 24 reentregas concorrentes em PostgreSQL passaram |
+| S4.3 | Em validação | Conectar conversa e enviar respostas | Pedido de texto é recebido, processado e respondido pelo bot real | Worker cria conversa persistente por chat, usa IDs estáveis e prepara entrega idempotente; adaptador Bot API classifica falhas e só é instanciado com envio ativado. Testes H2 e transporte HTTP simulado passaram; validação real depende de S4.7 e HTTPS |
+| S4.4 | Concluído | Definir política de ações e modelo de aprovação | Toda ferramenta declara autonomia; ação pendente vincula parâmetros, usuário e validade | Catálogo v1 validado; migração V12 aplicada no PostgreSQL local e esquema verificado pelo Hibernate; suíte: 106 testes, 96 aprovados, 10 opt-in ignorados |
+| S4.5 | Concluído | Implementar botões de confirmação e execução | Confirmar uma vez; rejeitar aprovação vencida, alterada ou obsoleta; cancelar sem executar | V13 guarda teclado junto à entrega; callback privado autorizado; teste ponta a ponta mensagem→botão→conclusão; 110 testes padrão passam (10 opt-in ignorados) |
+| S4.6 | Em validação | Entregar lembretes e resumo no Telegram | Testar entrega, reinício, atraso e falha sem exposição de dados a outro usuário | V14 aplicada localmente; recibo único por origem, cancelamento da entrega pendente, expiração na reserva e guard de destinatário; suíte final 121 testes (111 aprovados, 10 opt-in ignorados), oito cenários PostgreSQL 17; falta teste real e definição final de D7 |
+| S4.7 | Em validação | Proteger a superfície HTTP antes de publicação | Endpoints internos não ficam públicos; webhook tem validação e configuração apropriadas | Instância separada em 8081 e túnel HTTPS temporário; endpoints internos responderam 404 pelo túnel e webhook sem segredo 401; revisar após teste do usuário |
+
+## S5  Áudio e documentos
+
+Objetivo: aceitar os formatos escolhidos pelo cliente e encaminhar extrações às regras do domínio.
+
+| ID | Status | Tarefa | Critério de aceite | Dependências e evidências |
+| --- | --- | --- | --- | --- |
+| S5.1 | Concluído | Definir armazenamento e política de anexos | Tipos, tamanho, retenção, acesso e limites documentados; metadados separados do conteúdo | Política em `ATTACHMENTS.md`: Supabase Storage privado; tipos e limites iniciais; expiração em 30 dias; exclusão confirmada; backup de até 30 dias como meta |
+| S5.2 | Em validação | Receber e armazenar anexos Telegram | Download autorizado, validação e trabalho persistido; arquivo não publicado por padrão | V15–V17 aplicadas; compilação limpa e inicialização controlada passaram; Storage real validado com PDF temporário (upload/download 200, exclusão 200 e objeto ausente na listagem); falta validar o fluxo pelo Telegram; sem testes automatizados |
+| S5.3 | Backlog | Transcrever áudio | Transcrição segue o fluxo de texto; falhas e trechos incertos geram tratamento adequado | S5.2, D2 e suporte do provedor escolhido |
+| S5.4 | Backlog | Extrair comprovantes e fotos | `document-extraction` identifica dados; lacunas ou ambiguidade não geram despesa incorreta | S5.2; exemplos fictícios agora e D6 depois |
+| S5.5 | Backlog | Processar documentos extensos | Particionamento, limites, referência de origem e indicação de cobertura parcial | S3.1, S5.2 e provedor configurado |
+| S5.6 | Backlog | Gerar resumos, pendências, análises e rascunhos | Resultado referencia conteúdo fornecido e permite revisão humana; sem protocolo ou prazo autônomo | S5.5; não prometer validação jurídica automática |
+| S5.7 | Backlog | Validar custo e resistência a instruções em anexos | Medir consumo por arquivo e verificar que conteúdo externo não altera permissões | S2.7 e S5.3–S5.6 |
+
+## S6  Integrações do cliente
+
+Objetivo: substituir simulações por fontes reais, preservando os fluxos existentes.
+
+| ID | Status | Tarefa | Critério de aceite | Dependências e evidências |
+| --- | --- | --- | --- | --- |
+| S6.1 | Concluído | Definir contratos de Agenda, Gmail e planilhas | Portas de leitura e simuladores distinguem disponibilidade, desconexão, falha e dados fictícios | Compilação Java 21 passou em cópia isolada com `-DskipTests`; contratos e limites em `INTEGRATION_CONTRACTS.md`; nenhum acesso externo ativo |
+| S6.2 | Bloqueado | Inspecionar bot financeiro, Apps Script e planilhas | Mapear abas, colunas, categorias, negócios, rateios, fórmulas e pontos de escrita atuais | Briefing descreve fluxo Telegram → Apps Script → `Controle_Financeiro.xlsx` e planilha pessoal `Controle_Financeiro_LG.xlsx`; inspeção exige acesso D4 |
+| S6.3 | Backlog | Definir fonte principal e sincronização financeira | Cada conjunto tem origem responsável, IDs externos e regra de reconciliação | S6.2; nenhuma alteração no fluxo atual sem esse mapeamento |
+| S6.4 | Bloqueado | Configurar autorização Google | Permissões mínimas, credenciais externas e renovação segura disponíveis | D4; validar fontes e operações necessárias |
+| S6.5 | Backlog | Integrar planilhas financeiras | Consultar e registrar conforme regras autorizadas; reenvio não duplica lançamentos | S6.1–S6.4; avaliar impacto no bot existente |
+| S6.6 | Backlog | Integrar Google Agenda | Ler compromissos e alimentar o resumo com datas e fuso corretos | S6.1 e S6.4; escritas só conforme política aprovada |
+| S6.7 | Backlog | Integrar Gmail e seleção de relevância | Leitura e identificação de pendências com origem; sem envio autônomo | S6.1, S6.4 e refinamento com D6 |
+| S6.8 | Backlog | Consolidar resumo com fontes reais | Financeiro, tarefas, Agenda e Gmail; erros e fontes desconectadas visíveis | S3.5 e S6.5–S6.7; Projuris e Drive continuam fora |
+
+## S7  Operação e piloto
+
+Objetivo: disponibilizar uma primeira versão utilizável com capacidade de recuperar falhas e medir resultados.
+
+| ID | Status | Tarefa | Critério de aceite | Dependências e evidências |
+| --- | --- | --- | --- | --- |
+| S7.1 | Pronto | Preparar integração contínua | Build e testes automatizados sem segredos nem dependência de contas reais | Hospedagem do repositório ainda a definir; pode preparar configuração local |
+| S7.2 | Bloqueado | Configurar Supabase e Render | Ambiente acessível, migrações, segredos, conexão SSL e saúde verificados | Dockerfile, `.dockerignore` e Blueprint Render preparados; falta Git remoto, conexão Postgres Supabase e deploy; monitor externo pretendido a cada 10 min |
+| S7.3 | Backlog | Definir backup, restauração e retenção | Restauração testada e tratamento dos arquivos definido | S7.2 e D8; não presumir backup automático do plano |
+| S7.4 | Backlog | Operar com logs e limites de custo | Identificar falha por pedido, acompanhar fila/entregas e bloquear gasto acima da regra configurada | S2.7, S3.1–S3.2 e S7.2 |
+| S7.5 | Backlog | Validar a primeira entrega com dados do cliente | Fluxos prioritários e formatos passam na revisão; limites e falhas conhecidos documentados | S4–S6 e acesso D6; sem credenciais ou dados sensíveis no repositório |
+| S7.6 | Backlog | Executar piloto e revisar backlog | Medir acerto, latência, custo e utilidade do resumo; registrar ajustes por tarefa | S7.3–S7.5; duração do piloto a combinar |
+
+## Registro de dependências
+
+| ID | Dependência | Situação atual | Como desbloquear |
+| --- | --- | --- | --- |
+| D1 | PostgreSQL real para validação | Liberada; PostgreSQL do projeto em 15432 e suite validada em container PostgreSQL isolado | S1.7 concluida; repetir verificacoes quando o esquema mudar |
+| D2 | Provedor, modelo e chave de LLM | Liberada: créditos adicionados; teste real e S2.9 validados com OpenAI/Luna | Acompanhar saldo e consumo; novas avaliações opt-in fazem chamadas cobradas |
+| D3 | Bot de desenvolvimento e usuário Telegram permitido | Bot/token validados; segredo e ID autorizado configurados no `.env`; teste HTTPS temporário encerrado | A instância em 8081 e o túnel foram parados a pedido do usuário; webhook removido sem descartar atualizações; configuração normal no `.env` continua desligada |
+| D4 | Google e financeiro existente | Briefing informa bot Telegram → Apps Script → `Controle_Financeiro.xlsx`; planilha pessoal `Controle_Financeiro_LG.xlsx`, contas XP/Mercado Pago/Santander e separação de PF/escritório/negócios. IDs, abas/colunas detalhadas e Apps Script ainda não inspecionados | Disponibilizar acesso autorizado às contas/arquivos ou amostras anonimizadas; compartilhar detalhes do Apps Script sem segredos |
+| D5 | Ambiente Render e Supabase | Projeto/bucket Supabase configurados e credencial validada com upload, download e exclusão de teste; arquivos de deploy preparados; Git remoto, conexão do PostgreSQL e deploy ainda pendentes. Ping externo pretendido para reduzir o spin-down do Render Free | Criar/conectar repositório Git, configurar `DB_URL`/usuário/senha pelo painel Connect, publicar o Blueprint e monitorar os limites do plano Free |
+| D6 | Regras e exemplos do cliente | Contexto financeiro amplo conhecido; categorias, regras de rateio, identificação dos negócios e critérios de e-mail ainda pendentes | Confirmar mapeamento após inspeção; obter exemplos anonimizados de mensagens e transações |
+| D7 | Antecedência, atrasos e ciência de lembretes | Resumo às 07h confirmado; janelas de teste configuráveis: lembrete 1h, resumo 6h; não aprovadas pelo cliente | Confirmar janelas e definir antecedência/ciência/escalonamento; notificações automáticas continuam desativadas até validação |
+| D8 | Retenção de dados e arquivos | Parcialmente definida: anexos originais ficam até 30 dias após processamento (ou recebimento se falharem); backup com retenção móvel de até 30 dias; dados estruturados e conversa seguem políticas separadas | Confirmar que o plano/configuração de armazenamento permite expurgo; definir retenção do histórico e dos registros estruturados; validar restauração em S7.3 |
+| D9 | Responsável pelos prazos jurídicos | Cliente informou outra pessoa, sem identificá-la | Confirmar nome ou função antes de qualquer cobertura jurídica operacional |
+
+## Evolução adiada
+
+| ID | Status | Item | Condição para reconsiderar |
+| --- | --- | --- | --- |
+| F1 | Adiado | Integração Google Drive | Necessidade concreta após a primeira entrega |
+| F2 | Adiado | Integração Projuris | Definir caso de uso, acesso, viabilidade e D9 |
+| F3 | Adiado | Captura e tratamento automático de prazos jurídicos | Fonte confiável, responsável e processo de validação definidos; não faz parte da cobertura atual |
+| F4 | Adiado | Fine-tuning, agentes adicionais e infraestrutura distribuída | Avaliações mostrarem necessidade e benefício mensurável |
+
+## Histórico do quadro
+
+| Data | Atualização |
+| 24/10/2026 | S6.1 concluída: contratos tipados somente de leitura para Agenda, Gmail e planilhas, resultados `AVAILABLE`/`DISCONNECTED`/`ERROR` e simuladores explícitos. Compilação Java 21 passou em cópia isolada sem executar testes. Briefing financeiro registrado: fluxo existente via Apps Script para a planilha de negócios; arquivo pessoal separado e contextos que não podem ser misturados. S6.2 continua bloqueada para inspeção dos IDs, estrutura e regras detalhadas. |
+| 24/10/2026 | S5.1 concluída após aprovação da política: bucket privado no Supabase Storage; áudio OGG/MP3/M4A, imagens JPEG/PNG e documentos PDF/DOCX; limite de 20 MB, 10 minutos de áudio e 50 páginas; expiração do arquivo em 30 dias e confirmação para exclusão antecipada. O limite de backup de 30 dias é meta a validar na implantação; retenção de conversa e de dados estruturados fica separada. S5.2 pronta para implementação. |
+| 24/10/2026 | S5.2 implementada e em validação: entrada Telegram restrita ao usuário autorizado, fila persistente e deduplicada, download pelo Bot API, validação por assinatura, upload ao bucket privado do Supabase, legenda separada dos metadados e expiração automática do objeto em 30 dias. V15–V17 aplicadas localmente; compilação Java 21 em cópia limpa e inicialização sem serviços externos passaram. Não foram executados testes automatizados nem usada conta real do Telegram/Supabase. Para validação final faltam criar/configurar o bucket e testar arquivo real; transcrição, extração, exclusão antecipada confirmada e limite de páginas ficam em tarefas seguintes. |
+| 24/10/2026 | Validação real de Storage: chave `sb_secret_` e bucket privado confirmados sem registrar a chave. PDF mínimo temporário: upload e download privado HTTP 200; DELETE HTTP 200; listagem final confirmou objeto ausente. O arquivo de teste foi removido. O fluxo do webhook/worker Telegram ainda não foi validado e as flags permanecem desligadas. |
+| 24/10/2026 | Preparação para Render: Dockerfile Java 21, `.dockerignore` que exclui `.env`/artefatos locais e Blueprint `render.yaml` criados. O Blueprint Free mantém IA, Telegram, resumo e anexos desligados e guarda credenciais como campos a preencher no painel. `PUBLIC_WEBHOOK_ONLY` permitirá `GET /actuator/health` sem detalhes para o monitor externo planejado. Render Free pode reiniciar instâncias e o cron nativo tem cobrança mínima; S7.2 continua bloqueada até Git remoto, conexão Supabase Postgres e deploy. |
+| --- | --- |
+| 23/10/2026 | Quadro criado com sete sprints, base entregue registrada e dependências externas separadas. Próxima tarefa sugerida: S2.1. |
+| 23/10/2026 | OpenAI escolhido. S2.1, S2.2 e S2.3 concluídas; S2.7 e S2.8 parciais. 21 testes passaram, incluindo contrato HTTP local da Responses API. S2.6 permanece bloqueada até validação real. Próxima tarefa: S2.4. |
+| 23/10/2026 | Luna configurado com xhigh por escolha do usuario. .env preparado sem chave, importacao automatica habilitada, limites de saida e timeout ampliados para raciocinio extra alto. D2 continua pendente de validacao real. |
+| 23/10/2026 | Corrigido conflito com servico existente na porta 5432: PostgreSQL do projeto usa 15432. Container iniciado e healthy, volume preservado. D1 liberada e S1.7 pronta para validacao dos fluxos reais. |
+| 23/10/2026 | Diagnostico de HTTP 502: provedor retorna HTTP 429 credit_balance_exhausted. Chave presente, mas conta sem creditos. Adicionado tratamento de erro explicito; S2.6 continua bloqueada por saldo de API. |
+| 23/10/2026 | Usuario adicionou creditos. Consulta real de negocios retornou HTTP 200, COMPLETED, listBusinesses bem-sucedida e lista vazia. Uso reportado: 1443 tokens de entrada e 24 de saida. D2 liberada; S2.6 concluida. |
+| 23/10/2026 | S2.4 e S1.7 concluidas: memoria por conversationId, turnos limitados, migracao V3, isolamento e bloqueio de concorrencia. Suite de 34 testes passou em H2 e com servicos em PostgreSQL 17. Teste OpenAI em ambiente isolado continuou esclarecimento apos reinicio e gravou uma unica tarefa; reenvio devolveu o resultado salvo. |
+| 23/10/2026 | S2.5 concluida: cadastro idempotente de aliases, resolucao exata normalizada e bloqueio de escrita apos ambiguidade. 46 testes passaram em H2 e com servicos em PostgreSQL 17; migracoes V4/V5 preservam negocios existentes. Teste OpenAI em banco isolado pediu escolha para apelido compartilhado e associou a tarefa ao escritorio apos a resposta do usuario. |
+| 23/10/2026 | S2.7 implementada: migração V6 registra tokens, modelo, esforço, duração e custo estimado por chamada; teto mensal USD configurável e endpoint local de uso. Em validação; o orçamento fica desativado por padrão até ser definido. |
+| 23/10/2026 | S2.7 concluída: Flyway V6 aplicada no PostgreSQL local; health UP; GET de uso mostra 2 chamadas da consulta OpenAI, 2.215 tokens de entrada, 24 de saída e US$ 0,0002335 estimados. Teto de gastos segue desativado até definir o orçamento mensal. |
+| 23/10/2026 | S2.8 concluída: corpus fictício em português com 13 casos e teste estrutural local; cobre pedidos completos, consultas, ambiguidades, dados ausentes, falhas, reenvio, ações não autorizadas e instruções maliciosas em dados. Sem chamadas pagas. Próxima tarefa: S2.9, avaliação ponta a ponta isolada. |
+| 23/10/2026 | Validação da S2.8 concluída: `mvnw test` passou com 47 testes e nenhuma falha; perfil de teste simulado, sem cobrança de IA. |
+| 23/10/2026 | S2.9 concluída: avaliação opt-in de 12 casos com Luna `xhigh` passou no H2 descartável; 28.940 tokens de entrada, 1.997 de saída, 43,272 s e US$ 0,0038925 estimados. Falha forçada permanece coberta pelos testes sem cobrança. |
+| 23/10/2026 | S3.1 concluída: migração V7 e fila interna com reservas transacionais `SKIP LOCKED`, tokens de reserva, limite de tentativas, reagendamento, expiração e recuperação. Seis testes H2 e 32 reservas concorrentes em PostgreSQL 17 isolado passaram; o container temporário foi removido e o PostgreSQL local do projeto não foi alterado. Próxima tarefa: S3.2. |
+| 23/10/2026 | S3.2 concluída: migração V8, chave idempotente por entrega, reserva e limite de tentativas, transporte simulado, classificação de falha segura/permanente/incerta e reconciliação sem reenvio automático após estado `UNKNOWN`. Dez testes H2 passaram; no PostgreSQL 17 isolado passaram 24 criações concorrentes com uma única entrega e 32 reservas concorrentes sem duplicação; banco local do projeto não foi alterado. A suíte padrão completa passou com 67 testes (63 aprovados, quatro opt-in ignorados). Próxima tarefa: S3.3. |
+| 23/10/2026 | S3.3 concluída: migração V9 e API para criar, consultar, listar e cancelar lembretes pontuais. Horário local e fuso IANA são persistidos junto ao instante; padrão `America/Sao_Paulo` pode ser configurado por `REMINDER_TIME_ZONE`; mudança de fuso é validada. Seis testes H2, teste HTTP e dois testes PostgreSQL 17 isolado passaram; a criação concorrente com o mesmo `requestId` mantém um registro. Não há envio automático nem recorrência. Próxima tarefa: S3.4. |
+| 23/10/2026 | S3.4 concluída: contratos de fontes para tarefas, lembretes, despesas, planilhas financeiras, Google Agenda, Gmail e prazos jurídicos. A coleta distingue dados disponíveis (inclusive resultado vazio), fonte desconectada e falha, sem ocultar o estado das outras fontes. Dados simulados têm marca explícita e nenhum adaptador externo está ativo. Cinco testes de contrato passaram. Próxima tarefa: S3.5. |
+| 23/10/2026 | S3.5 concluída: migração V10 cria uma execução persistida por data local; o scheduler agenda `SUMMARY.DAILY` às 07h em `America/Sao_Paulo` e o worker exclusivo grava o snapshot e estados das fontes, sem consumir outros tipos de trabalho. Quatro testes H2 e validações de concorrência e reserva seletiva em PostgreSQL 17 passaram; suíte completa: 88 testes, 80 aprovados e oito opt-in ignorados. Migração V10 aplicada ao PostgreSQL local; aplicação encerrada após validar. Nenhum adaptador de fonte está ativo e o envio Telegram permanece pendente. Próxima tarefa: S3.6. |
+| 23/10/2026 | Fontes locais conectadas ao `summary`: tarefas pendentes (até 100 itens), lembretes agendados para o dia e despesas registradas na data do resumo (até 100 itens); fontes externas continuam desconectadas. A consulta H2 passou e PostgreSQL 17 validou consultas vazias disponíveis. Suíte completa: 90 testes, 81 aprovados e nove opt-in ignorados. Próxima tarefa: S3.6. |
+| 23/10/2026 | S4.2 concluída: webhook Telegram opcional exige segredo, aceita apenas texto privado do usuário configurado, ignora mensagens sem suporte sem retentativa e persiste mensagens autorizadas na fila com idempotência por `update_id`. Migração V11 aplicada ao PostgreSQL local; seis testes HTTP H2 e 24 reentregas concorrentes em PostgreSQL 17 isolado passaram; suíte padrão: 97 testes, 87 aprovados, dez opt-in ignorados. Bot real continua desligado até S4.1. Próxima tarefa: S4.3. |
+| 23/10/2026 | Preparação da S4.1: variáveis `TELEGRAM_BOT_TOKEN` e validação de configuração adicionadas. A integração continua desligada; falta criar o bot no BotFather e identificar o usuário autorizado. O token deve ser inserido somente no `.env` local, nunca nesta conversa nem no repositório. Próximo passo disponível: S3.6 com política inicial ou concluir S4.1 após a ação do cliente. |
+| 24/10/2026 | S4.1 em andamento: bot `@gabinetevirtualbot` criado; token validado via API sem exibi-lo; segredo de webhook gerado e gravado no `.env`. `getUpdates` ainda sem mensagens; falta o cliente enviar `/start` para obter o ID numérico autorizado. `TELEGRAM_ENABLED` continua `false`. |
+| 24/10/2026 | S4.1 concluída para desenvolvimento: após `/start`, o ID privado do remetente foi identificado e gravado no `.env` sem registrar o valor no quadro. Bot e token estão validados, segredo local configurado. `TELEGRAM_ENABLED=false` permanece até implantação com HTTPS; próximo passo: S4.3. |
+| 24/10/2026 | S4.3 implementada e em validação: atualização enfileirada segue para `AssistantService`, com conversa persistente por chat e IDs idempotentes de pedido/entrega. Resposta é persistida antes da conclusão do trabalho; dispatcher filtra o canal para não consumir outras entregas. Adaptador `sendMessage` oficial só é carregado com `TELEGRAM_ENABLED` e `TELEGRAM_SEND_ENABLED`; worker também exige ativação explícita. Testes com H2 e transporte simulado passaram, sem chamadas OpenAI ou Telegram. Falta implantação HTTPS para validar com o bot real; próxima tarefa pronta: S4.4. |
+| 24/10/2026 | S4.4 implementada e em validação: catálogo independente atribui `READ_ONLY`, `AUTOMATIC` ou `REQUIRES_APPROVAL`; schemas do provedor só podem publicar ações de leitura ou gravação local autorizada. Migração V12 adiciona propostas persistentes com usuário, pedido de origem, parâmetros JSON canônicos, hash, status e TTL configurável de 15 minutos. ID repetido com conteúdo igual retorna a proposta original sem prolongar validade; diferenças de usuário ou payload são rejeitadas. A S4.5 ainda implementará botões, transições e execução. |
+| 24/10/2026 | S4.4 concluída: 106 testes executados, 96 aprovados e dez opt-in ignorados. Migração V12 aplicada no PostgreSQL local; Hibernate validou o esquema. A tentativa de iniciar outro backend encontrou a porta local 8080 já ocupada e encerrou sem afetar o processo que a utiliza. Próxima tarefa: S4.5, botões e decisão humana. |
+| 24/10/2026 | S4.5 implementada: proposta `completeTask` envia mensagem Telegram com botões Aprovar/Cancelar; callbacks autenticados são idempotentes; aprovação vencida, repetida ou com tarefa obsoleta não executa; bloqueio pessimista serializa conclusões concorrentes. V13 foi aplicada no PostgreSQL local. Teste ponta a ponta cobre recebimento, teclado, callback e conclusão. Suíte: 110 testes, 100 aprovados, 10 opt-in ignorados. S4.7 iniciada com filtro de instância pública que permite apenas POST do webhook. |
+| 24/10/2026 | S4.7 em validação: instância isolada na porta 8081 com `PUBLIC_WEBHOOK_ONLY=true`; túnel HTTPS ngrok temporário registrado no bot com segredo e atualizações `message`/`callback_query`. Pelo endpoint público, API interna e health retornaram 404, webhook sem segredo retornou 401. Uma atualização pendente chegou, foi processada no PostgreSQL e o Telegram confirmou uma entrega `SENT`; o uso real foi 1.175 tokens de entrada, 73 de saída e US$ 0,000154 estimados em OpenAI/Luna `xhigh`. Sem erros reportados pelo webhook. Aguardando o usuário confirmar a resposta no app. |
+| 24/10/2026 | Teste temporário pausado a pedido do usuário: webhook do Telegram removido com `drop_pending_updates=false`; instância da porta 8081 e túnel ngrok encerrados. Backend preexistente na porta 8080 e PostgreSQL na 15432 continuam ativos. `getWebhookInfo` confirmou URL vazia e zero atualizações pendentes. |
+| 24/10/2026 | S4.6 implementada e em validação: V14 persiste recibos de notificações e expiração das entregas; lembretes vencidos e snapshots prontos geram uma entrega por origem para o usuário autorizado. Cancelamento antes do envio, atraso expirado, snapshot inválido, falhas de transporte e destinatário divergente cobertos por testes. Suíte final em cópia isolada: 121 testes, 111 aprovados, dez opt-in ignorados; oito cenários também validados no PostgreSQL 17 descartável, incluindo 24 chamadas concorrentes sem duplicação. V14 aplicada ao banco local sem servidor HTTP, bot ou IA real; container de teste removido. S3.6 recebe a parte técnica de atraso, mas D7 continua pendente para política final e ciência de alertas. |

@@ -1,0 +1,6 @@
+spring:
+  datasource:
+    url: ${JOB_QUEUE_TEST_DB_URL}
+    driver-class-name: org.postgresql.Driver
+    username: ${JOB_QUEUE_TEST_DB_USERNAME:postgres}
+    password: ${JOB_QUEUE_TEST_DB_PASSWORD}

@@ -1,0 +1,9 @@
+.env
+.env.*
+.git
+.gitignore
+target
+work
+docs
+compose.yaml
+*.log

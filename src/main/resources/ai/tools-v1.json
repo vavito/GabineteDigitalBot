@@ -1,0 +1,174 @@
+[
+  {
+    "type": "function",
+    "name": "registerExpense",
+    "description": "Registra uma despesa local completa. Nunca invente campos obrigatorios.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": "string",
+          "description": "UUID obtido em resolveBusiness com status RESOLVED"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Valor positivo, no maximo duas casas decimais"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "BRL"
+          ]
+        },
+        "occurredOn": {
+          "type": "string",
+          "description": "Data ISO YYYY-MM-DD"
+        },
+        "category": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "payer": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "businessId",
+        "amount",
+        "currency",
+        "occurredOn",
+        "category",
+        "description",
+        "payer"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "createTask",
+    "description": "Cria uma tarefa local. Pergunte pela prioridade se nao informada.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "UUID resolvido em resolveBusiness ou null para tarefa sem negocio"
+        },
+        "description": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ]
+        },
+        "dueAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Instante ISO com offset ou null"
+        }
+      },
+      "required": [
+        "businessId",
+        "description",
+        "priority",
+        "dueAt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "listBusinesses",
+    "description": "Lista os primeiros 50 negocios cadastrados; nao presume que a lista seja completa.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "resolveBusiness",
+    "description": "Resolve nome completo, apelido cadastrado ou UUID por correspondencia normalizada exata. Se ambiguo ou ausente, pergunte antes de registrar.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "description": "Referencia informada pelo usuario, sem inventar apelidos" },
+        "financialContext": { "type": ["string", "null"], "enum": ["PERSONAL", "OFFICE", "BUSINESS", null], "description": "Contexto somente se informado; caso contrario null" }
+      },
+      "required": ["reference", "financialContext"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "listTasks",
+    "description": "Lista ate 50 tarefas por status.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "COMPLETED"
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "listExpenses",
+    "description": "Lista as ultimas 50 despesas de um negocio.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "businessId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "completeTask",
+    "description": "Solicita a conclusao de uma tarefa. A tarefa so sera concluida depois de aprovacao explicita do usuario no Telegram.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "description": "UUID da tarefa obtido em listTasks" }
+      },
+      "required": ["taskId"],
+      "additionalProperties": false
+    }
+  }
+]

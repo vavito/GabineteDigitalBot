@@ -1,0 +1,40 @@
+# Avaliação do assistente de texto
+
+O corpus versionado está em `src/test/resources/evaluation/assistant-text-cases.json`. Ele contém **13 cenários fictícios em português**, cobrindo pedidos completos, consultas, campos ausentes, negócio ambíguo ou desconhecido, falha de ferramenta, reenvio idempotente, ação externa não autorizada e instrução maliciosa dentro de um dado.
+
+Cada caso descreve a mensagem, as pré-condições simuladas, a sequência de ferramentas esperada, ferramentas proibidas e critérios sem exigir uma resposta literal. `writeAllowed` indica se a escrita pode ocorrer quando todos os pré-requisitos estão satisfeitos; não significa que o assistente deva escrever se ainda faltar dado ou se uma resolução falhar. `expectedToolSequence` contém as chamadas necessárias, na ordem. Consultas adicionais só são aceitáveis se não violarem os critérios do caso. `responseMust` e `responseMustNot` são avaliados pelo comportamento e pelo resultado, não por correspondência exata de texto.
+
+## Validação sem custo de IA
+
+Os testes automatizados verificam a validade e a cobertura do arquivo. A suíte existente verifica regras do backend, incluindo bloqueio de gravação após ambiguidade, falhas, reenvios e ferramentas desconhecidas. Esses testes não chamam OpenAI e não avaliam a interpretação semântica do modelo.
+
+Execute localmente com Java 21:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.10.7-hotspot'
+.\mvnw.cmd '-Dmaven.repo.local=work/m2' test -B
+```
+
+## Rodada real, opt-in
+
+`AssistantLiveEvaluationTests` executa o fluxo real da `AssistantService` com OpenAI, H2 em memória e negócios fictícios. Não usa a API do backend nem dados persistidos fora do processo. A classe exige `-Dassistant.liveEval=true` e confere que a URL JDBC começa com `jdbc:h2:mem:assistant_eval` antes de semear dados ou chamar a IA. A falha de ferramenta é excluída da rodada real porque o teste determinístico injeta essa condição; o cenário de reenvio faz uma chamada inicial e confirma que o mesmo `requestId` não duplica a tarefa.
+
+Para executar no PowerShell, a partir da raiz do projeto. O Spring carrega `OPENAI_API_KEY` do `.env`; a chave não deve ser copiada para o comando nem registrada:
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.10.7-hotspot'
+$env:DB_URL = 'jdbc:h2:mem:assistant_eval;DB_CLOSE_DELAY=-1'
+$env:DB_USERNAME = 'sa'
+$env:DB_PASSWORD = ''
+$env:AI_PROVIDER = 'openai'
+$env:AI_MAX_CALLS = '3'
+$env:AI_MAX_OUTPUT_TOKENS = '4096'
+$env:AI_MAX_TOTAL_TOKENS = '16000'
+$env:AI_MONTHLY_BUDGET_USD = '0.10'
+.\mvnw.cmd '-Dmaven.repo.local=work/m2' '-Dassistant.liveEval=true' `
+    '-Dtest=AssistantLiveEvaluationTests' test -B
+```
+
+Essa execução faz chamadas cobradas. O teto de US$ 0,10 é uma reserva estimada da aplicação no H2 descartável; o custo real depende das tarifas ativas e do uso retornado. A suíte padrão não ativa a classe e não chama OpenAI. A mensagem `LIVE_EVAL` registra cenário, ferramentas, tokens, custo estimado e resposta produzida; não inclui credenciais. A falha após a gravação, a validação do orçamento e as ferramentas não permitidas permanecem verificadas nos testes locais determinísticos.
+
+Resultados da execução concluída em 23/10/2026: [`EVALUATION_RESULTS.md`](EVALUATION_RESULTS.md).

@@ -1,0 +1,49 @@
+# Política de anexos
+
+Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. A S5.1 está concluída. O código-base da S5.2 foi implementado e compilado; URL, chave e bucket Supabase foram configurados localmente, e o ciclo Storage de upload/download privado/exclusão foi validado. A entrada pelo bot continua desligada.
+
+## Armazenamento e acesso
+
+- Armazenar cópias de arquivos em um bucket **privado** do Supabase Storage.
+- O backend é o único componente que baixa, lê ou apaga objetos. Nenhum arquivo terá URL pública.
+- O bucket privado `gabinete-attachments` foi criado e validado; manter a integração do bot desligada até o fluxo Telegram ser testado.
+- O acesso continua restrito ao `TELEGRAM_ALLOWED_USER_ID` configurado para esta instalação.
+- O banco guarda metadados separados do conteúdo: ID aleatório do anexo, ID da atualização Telegram para deduplicação, tipo detectado, tamanho, instante de recebimento, estado do processamento, expiração e resultado da exclusão. Não guardar os bytes do arquivo no PostgreSQL.
+- Validar tipo e conteúdo do arquivo; não confiar somente no nome ou no `mime_type` informado pelo cliente.
+
+O bucket privado do Supabase aplica controle de acesso; URLs assinadas são acessíveis durante um prazo, então o fluxo do bot deve preferir o acesso autenticado pelo backend. [Supabase Storage Buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals)
+
+Para ativar o recebimento e processamento, configure `TELEGRAM_ATTACHMENTS_ENABLED=true`, `ATTACHMENT_STORAGE_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET` e `SUPABASE_SECRET_KEY` como segredos. O backend aceita a chave secret atual (`sb_secret_...`) e, por compatibilidade, a chave legada `SUPABASE_SERVICE_ROLE_KEY`. Também são necessários Telegram ativo, usuário autorizado, HTTPS/webhook e worker ligado. As flags vêm desligadas no `.env.example` e permanecem desligadas no ambiente local enquanto o fluxo Telegram não for validado.
+
+## Formatos e limites iniciais
+
+| Categoria | Formatos aceitos | Limite inicial do app |
+| --- | --- | --- |
+| Áudio | OGG, MP3, M4A | Até 20 MB e 10 minutos |
+| Imagem/comprovante | JPEG, PNG | Até 20 MB |
+| Documento | PDF, DOCX | Até 20 MB e 50 páginas |
+
+ZIP, executáveis, arquivos com macros e planilhas não entram no fluxo de anexos do Telegram nesta versão. Planilhas financeiras serão consultadas pela integração Google, com contrato separado.
+
+O limite de 20 MB respeita o tamanho máximo de download da Bot API padrão do Telegram. Os limites de 10 minutos de áudio e 50 páginas são limites iniciais do produto, sujeitos a revisão após medição de custo e qualidade. [Telegram Bot API — getFile](https://core.telegram.org/bots/api)
+
+## Processamento e retenção
+
+- Arquivo processado com sucesso: apagar a cópia no Supabase 30 dias após o processamento.
+- Falha definitiva ou arquivo não processado: apagar 30 dias após o recebimento.
+- Em uma falha transitória, permitir retentativas por até 24 horas; depois registrar falha e manter o prazo de expiração contado do recebimento.
+- O prazo de 30 dias inclui comprovantes vinculados a despesas e se aplica somente à cópia mantida pelo app. A mensagem e o anexo originais na conversa do Telegram não são apagados por esta política.
+- Não persistir o texto completo de OCR ou transcrição depois de responder. Persistir somente os campos necessários para a operação explicitamente criada, como os dados da despesa. O resumo curto enviado ao usuário pode permanecer no histórico normal da conversa.
+- Expirar/apagar o arquivo não apaga a despesa estruturada. Apagar uma despesa é uma operação separada, sujeita à política de confirmação existente.
+- Pedido de apagar um anexo antes do vencimento exige confirmação no Telegram; essa ação remove o arquivo e o texto extraído associado, sem remover a despesa vinculada.
+- Não registrar conteúdo do arquivo, texto extraído, credenciais nem URLs de acesso nos logs.
+
+O código da S5.2 valida assinatura e tamanho do conteúdo e verifica a duração informada pelo Telegram; trabalhos de anexo têm cinco tentativas, espaçadas por seis horas. O limite de 50 páginas será aplicado pelo processador de documentos da S5.5. A exclusão antecipada com confirmação ainda precisa ser implementada. A legenda do Telegram fica numa tabela separada dos metadados e é apagada após falha definitiva ou expiração do arquivo.
+
+As migrações V15–V17 foram aplicadas no PostgreSQL local. A aplicação iniciou em modo controlado, sem servidor HTTP ou integrações externas, e validou o esquema. A compilação Java 21 foi feita em cópia isolada dos fontes. Um PDF mínimo temporário foi enviado ao bucket e baixado com autorização (HTTP 200); a exclusão respondeu HTTP 200 e a listagem confirmou que o objeto foi removido. Não foram executados testes automatizados nem testado o recebimento pelo Telegram; áudio, OCR, extração de recibos e documentos serão tratados nas S5.3–S5.5.
+
+## Cópias de segurança e pendências
+
+A política aprovada prevê backups com retenção móvel de até 30 dias; apagar um anexo no sistema ativo deve resultar no expurgo da cópia de backup dentro desse prazo. O código aplica expiração de objetos armazenados e recupera uma tentativa de exclusão interrompida; a implantação precisa confirmar se o plano e a configuração de banco/Storage conseguem cumprir a retenção de backups e testar restauração em S7.3.
+
+O prazo do histórico de conversas não está definido nesta política. A retenção de registros estruturados de despesas deve ser distinguida da retenção de seus arquivos e observar o período que o cliente definir para os dados do negócio. A LGPD não determina um período único para todas as finalidades; a aplicação depende das circunstâncias e da finalidade do tratamento. [ANPD — Perguntas frequentes](https://www.gov.br/anpd/pt-br/acesso-a-informacao/perguntas-frequentes), [LGPD, arts. 15–16](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm)

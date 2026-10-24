@@ -1,0 +1,22 @@
+{
+  "actions": [
+    { "name": "registerExpense", "autonomy": "AUTOMATIC", "available": true, "rationale": "Registro local expressamente autorizado quando todos os campos forem validos." },
+    { "name": "createTask", "autonomy": "AUTOMATIC", "available": true, "rationale": "Criacao local expressamente autorizada quando os dados estiverem completos." },
+    { "name": "createReminder", "autonomy": "AUTOMATIC", "available": false, "rationale": "Criacao local autorizada; ainda nao existe ferramenta de IA publicada para lembretes." },
+    { "name": "listBusinesses", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura." },
+    { "name": "resolveBusiness", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura para esclarecer o negocio antes de um registro." },
+    { "name": "listTasks", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura." },
+    { "name": "completeTask", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Conclusao de tarefa local exige aprovacao explicita." },
+    { "name": "listExpenses", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura." },
+    { "name": "updateTask", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Alteracao de registro local requer aprovacao ate autorizacao mais especifica." },
+    { "name": "cancelReminder", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Cancelamento altera um agendamento existente e requer aprovacao." },
+    { "name": "deleteExpense", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Exclusoes exigem aprovacao explicita." },
+    { "name": "deleteTask", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Exclusoes exigem aprovacao explicita." },
+    { "name": "sendEmail", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Envios a terceiros exigem aprovacao explicita." },
+    { "name": "createCalendarEvent", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Escritas em servicos externos exigem aprovacao explicita." },
+    { "name": "updateCalendarEvent", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Escritas em servicos externos exigem aprovacao explicita." },
+    { "name": "deleteCalendarEvent", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Exclusoes em servicos externos exigem aprovacao explicita." },
+    { "name": "writeFinancialSheet", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Escritas em servicos externos exigem aprovacao explicita." },
+    { "name": "submitLegalProtocol", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Protocolos juridicos nao sao executados automaticamente." }
+  ]
+}

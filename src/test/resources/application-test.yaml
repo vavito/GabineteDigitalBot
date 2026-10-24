@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:gabinete;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+server:
+  port: 0
+app:
+  summary:
+    enabled: false
+  telegram:
+    worker-enabled: false
+    send-enabled: false
+  ai:
+    provider: simulated
+    api-key: ""

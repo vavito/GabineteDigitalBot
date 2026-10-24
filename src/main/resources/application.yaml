@@ -1,0 +1,79 @@
+spring:
+  config:
+    import: "optional:file:.env[.properties]"
+  application:
+    name: gabinete-digital
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/gabinete_digital}
+    username: ${DB_USERNAME:gabinete}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${PORT:8080}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+app:
+  attachments:
+    enabled: ${TELEGRAM_ATTACHMENTS_ENABLED:false}
+    max-file-size-bytes: ${ATTACHMENT_MAX_FILE_SIZE_BYTES:20971520}
+    max-audio-duration-seconds: ${ATTACHMENT_MAX_AUDIO_DURATION_SECONDS:600}
+    max-document-pages: ${ATTACHMENT_MAX_DOCUMENT_PAGES:50}
+    storage:
+      provider: ${ATTACHMENT_STORAGE_PROVIDER:disabled}
+      base-url: ${SUPABASE_URL:}
+      bucket: ${SUPABASE_STORAGE_BUCKET:gabinete-attachments}
+      api-key: ${SUPABASE_SECRET_KEY:${SUPABASE_SERVICE_ROLE_KEY:}}
+  security:
+    public-webhook-only: ${PUBLIC_WEBHOOK_ONLY:false}
+  approval:
+    ttl: ${APPROVAL_TTL:PT15M}
+  reminders:
+    time-zone: ${REMINDER_TIME_ZONE:America/Sao_Paulo}
+  summary:
+    enabled: ${SUMMARY_ENABLED:true}
+    worker-delay-ms: ${SUMMARY_WORKER_DELAY_MS:5000}
+  telegram:
+    attachment-worker-delay-ms: ${TELEGRAM_ATTACHMENT_WORKER_DELAY_MS:5000}
+    notifications-enabled: ${TELEGRAM_NOTIFICATIONS_ENABLED:false}
+    notification-delay-ms: ${TELEGRAM_NOTIFICATION_DELAY_MS:5000}
+    reminder-max-lateness: ${TELEGRAM_REMINDER_MAX_LATENESS:PT1H}
+    summary-max-lateness: ${TELEGRAM_SUMMARY_MAX_LATENESS:PT6H}
+    enabled: ${TELEGRAM_ENABLED:false}
+    worker-enabled: ${TELEGRAM_WORKER_ENABLED:false}
+    worker-delay-ms: ${TELEGRAM_WORKER_DELAY_MS:1000}
+    send-enabled: ${TELEGRAM_SEND_ENABLED:false}
+    send-delay-ms: ${TELEGRAM_SEND_DELAY_MS:1000}
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    allowed-user-id: ${TELEGRAM_ALLOWED_USER_ID:}
+    webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
+  conversation:
+    history-turns: ${CONVERSATION_HISTORY_TURNS:8}
+    history-max-characters: ${CONVERSATION_HISTORY_MAX_CHARACTERS:24000}
+    tool-context-max-characters: ${CONVERSATION_TOOL_CONTEXT_MAX_CHARACTERS:6000}
+  ai:
+    provider: ${AI_PROVIDER:simulated}
+    model: ${OPENAI_MODEL:gpt-6-luna}
+    effort: ${OPENAI_REASONING_EFFORT:xhigh}
+    api-key: ${OPENAI_API_KEY:}
+    max-calls: ${AI_MAX_CALLS:4}
+    max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:32768}
+    max-total-tokens: ${AI_MAX_TOTAL_TOKENS:120000}
+    timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
+    cost:
+      monthly-budget-usd: ${AI_MONTHLY_BUDGET_USD:0.00}
+      input-usd-per-million-tokens: ${AI_INPUT_USD_PER_MILLION_TOKENS:0.10}
+      output-usd-per-million-tokens: ${AI_OUTPUT_USD_PER_MILLION_TOKENS:0.50}

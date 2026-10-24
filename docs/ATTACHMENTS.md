@@ -1,19 +1,19 @@
 # Política de anexos
 
-Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. A S5.1 está concluída. O código-base da S5.2 foi implementado e compilado; URL, chave e bucket Supabase foram configurados localmente, e o ciclo Storage de upload/download privado/exclusão foi validado. A entrada pelo bot continua desligada.
+Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. A S5.1 está concluída. O código-base da S5.2 foi implementado; o bucket privado Supabase foi validado e o fluxo no Render está ativado para um teste real pelo Telegram. A validação final de recebimento de arquivo ainda está pendente.
 
 ## Armazenamento e acesso
 
 - Armazenar cópias de arquivos em um bucket **privado** do Supabase Storage.
 - O backend é o único componente que baixa, lê ou apaga objetos. Nenhum arquivo terá URL pública.
-- O bucket privado `gabinete-attachments` foi criado e validado; manter a integração do bot desligada até o fluxo Telegram ser testado.
+- O bucket privado `gabinete-attachments` foi criado e validado. No Render, Telegram, worker de anexos e Storage Supabase estão ativados somente para validação; envio de mensagens e notificações continuam desligados.
 - O acesso continua restrito ao `TELEGRAM_ALLOWED_USER_ID` configurado para esta instalação.
 - O banco guarda metadados separados do conteúdo: ID aleatório do anexo, ID da atualização Telegram para deduplicação, tipo detectado, tamanho, instante de recebimento, estado do processamento, expiração e resultado da exclusão. Não guardar os bytes do arquivo no PostgreSQL.
 - Validar tipo e conteúdo do arquivo; não confiar somente no nome ou no `mime_type` informado pelo cliente.
 
 O bucket privado do Supabase aplica controle de acesso; URLs assinadas são acessíveis durante um prazo, então o fluxo do bot deve preferir o acesso autenticado pelo backend. [Supabase Storage Buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals)
 
-Para ativar o recebimento e processamento, configure `TELEGRAM_ATTACHMENTS_ENABLED=true`, `ATTACHMENT_STORAGE_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET` e `SUPABASE_SECRET_KEY` como segredos. O backend aceita a chave secret atual (`sb_secret_...`) e, por compatibilidade, a chave legada `SUPABASE_SERVICE_ROLE_KEY`. Também são necessários Telegram ativo, usuário autorizado, HTTPS/webhook e worker ligado. As flags vêm desligadas no `.env.example` e permanecem desligadas no ambiente local enquanto o fluxo Telegram não for validado.
+Para ativar o recebimento e processamento, configure `TELEGRAM_ENABLED=true`, `TELEGRAM_WORKER_ENABLED=true`, `TELEGRAM_ATTACHMENTS_ENABLED=true`, `ATTACHMENT_STORAGE_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET` e `SUPABASE_SECRET_KEY` como segredos. O backend aceita a chave secret atual (`sb_secret_...`) e, por compatibilidade, a chave legada `SUPABASE_SERVICE_ROLE_KEY`. Também são necessários usuário autorizado e HTTPS/webhook com segredo. Essas flags estão ativas no Render para o teste; continuam desligadas no ambiente local.
 
 ## Formatos e limites iniciais
 

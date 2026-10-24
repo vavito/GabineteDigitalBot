@@ -62,7 +62,7 @@ Análises e rascunhos jurídicos serão apresentados para revisão humana. Não 
 
 O adiamento da integração com Drive não impede o cliente de enviar arquivos diretamente pelo Telegram.
 
-O briefing informa que o bot financeiro atual recebe despesas pelo Telegram e usa Apps Script para gravar em `Controle_Financeiro.xlsx`. As finanças pessoais ficam em `Controle_Financeiro_LG.xlsx`, com abas de transações, resumo mensal, honorários por caso, recebíveis de imóveis, patrimônio líquido e dívidas. XP, Mercado Pago e Santander foram citados como contas. Honorários, recebíveis de imóveis, rateios com sócia e despesas pessoais se misturam; pessoa física, escritório e cada negócio precisam permanecer separados. IDs, colunas, fórmulas, categorias e regras de reconciliação ainda serão confirmados na inspeção.
+O briefing descreveu um bot financeiro para despesas de negócios com Apps Script e `Controle_Financeiro.xlsx`, mas o cliente esclareceu em 24/10/2026 que esse bot e essa planilha ainda não existem e precisam ser construídos. A planilha pessoal `Controle_Financeiro_LG.xlsx` é separada e foi descrita com abas de transações, resumo mensal, honorários por caso, recebíveis de imóveis, patrimônio líquido e dívidas. XP, Mercado Pago e Santander foram citados como contas. Honorários, recebíveis de imóveis, rateios com sócia e despesas pessoais se misturam; pessoa física, escritório e cada negócio precisam permanecer separados. Categorias, estrutura, regras de rateio e reconciliação ainda precisam ser definidos.
 
 ## Prazos jurídicos
 

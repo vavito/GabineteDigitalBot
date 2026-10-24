@@ -6,7 +6,7 @@
 - `.dockerignore`: impede que `.env`, saídas locais, documentação e a pasta `work` entrem na imagem.
 - `render.yaml`: Blueprint inicial de teste; credenciais são solicitadas pelo painel do Render (`sync: false`) e não ficam no repositório.
 
-O serviço escuta em `0.0.0.0` e usa a variável `PORT` fornecida pelo Render. O modo `PUBLIC_WEBHOOK_ONLY=true` libera o webhook, o callback OAuth Google, os endpoints OAuth protegidos por bearer token e `GET /actuator/health`; o healthcheck não expõe detalhes. Desde 24/10/2026, Telegram, worker e anexos estão ativos no Render para validação controlada, com Storage privado Supabase. `TELEGRAM_SEND_ENABLED=false`, `TELEGRAM_NOTIFICATIONS_ENABLED=false`, `SUMMARY_ENABLED=false` e `AI_PROVIDER=simulated` mantêm envios automáticos, resumo e chamadas pagas desligados. OAuth Google também permanece desligado até configurar as credenciais. Consulte [GOOGLE_INTEGRATION.md](GOOGLE_INTEGRATION.md) antes de conectar a conta do cliente.
+O serviço escuta em `0.0.0.0` e usa a variável `PORT` fornecida pelo Render. O modo `PUBLIC_WEBHOOK_ONLY=true` libera o webhook, o callback OAuth Google, os endpoints OAuth protegidos por bearer token e `GET /actuator/health`; o healthcheck não expõe detalhes. Desde 24/10/2026, Telegram, worker e anexos estão ativos no Render para validação controlada, com Storage privado Supabase. `TELEGRAM_SEND_ENABLED=true` e `AI_PROVIDER=openai` habilitam respostas reais; áudio, extração de imagens e análise de PDF também estão habilitados. `TELEGRAM_NOTIFICATIONS_ENABLED=false` e `SUMMARY_ENABLED=false` mantêm notificações agendadas e resumo automático desligados. OAuth Google está habilitado e a conta do cliente foi conectada. As flags operacionais ajustadas no serviço usam `sync: false` no Blueprint para preservar o valor nas próximas sincronizações. Consulte [GOOGLE_INTEGRATION.md](GOOGLE_INTEGRATION.md) antes de conectar a conta do cliente.
 
 ## Configuração
 
@@ -47,3 +47,11 @@ A validação do callback aceita o escopo canônico `https://www.googleapis.com/
 O deploy `dep-dbeinl0a6lpc73e9udf0` publicou o commit `3709d2b` e ficou `live` em 24/10/2026 às 19h12 (America/Sao_Paulo). Os logs confirmaram as 19 migrações válidas e a inicialização do servidor. A verificação externa retornou `health=UP`; o status OAuth protegido retornou `configured=true` e `connected=false`. Falta a autorização da conta do cliente para validar Gmail e Agenda reais.
 
 Em 24/10/2026 às 19h22 (America/Sao_Paulo), o cliente concluiu a autorização. O endpoint protegido confirmou configured=true e connected=true, com gmail.readonly e calendar.events.owned concedidos. A leitura real de Gmail/Agenda e a criação de evento aprovado ainda precisam de validação pelo bot. Nenhuma mensagem ou evento foi consultado nesta conferência.
+
+## Respostas Telegram restabelecidas em 24/10/2026
+
+O webhook estava correto e sem atualizações pendentes no Telegram. As mensagens das 19h24 e 19h26 haviam sido processadas em modo simulado, mas suas respostas ficaram PENDING: o Blueprint ainda declarava AI_PROVIDER=simulated e TELEGRAM_SEND_ENABLED=false e uma sincronização podia reaplicar esses valores.
+
+AI_PROVIDER=openai e TELEGRAM_SEND_ENABLED=true foram reaplicados ao serviço, com Telegram/worker habilitados e as funções de áudio, extração e análise de PDF restauradas. As flags operacionais passaram a sync: false no Blueprint; o serviço mantém os valores efetivos e sincronizações futuras não restauram a simulação. Resumo e notificações agendadas continuam desligados.
+
+O render.yaml passou no JSON Schema oficial. Deploy dep-dbej1s8m7kps73e27i5g, commit 00d3c00, live às 19h31; health externo UP. As duas respostas pendentes passaram para SENT com recibos reais Telegram 64 e 65. Seu conteúdo antigo continua sendo do modo simulado; um novo pedido deve validar a interpretação pela OpenAI e as consultas Google. Não houve exclusão ou reexecução dos pedidos anteriores.

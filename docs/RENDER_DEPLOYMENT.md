@@ -33,3 +33,11 @@ A nova credencial autenticou por JDBC e a imagem Docker retornou `UP` com V1–V
 A cópia local da conexão está em `.env.render-app`, ignorada pelo Git; o `.env` de desenvolvimento continua apontando ao PostgreSQL local. O arquivo temporário com a senha administrativa e os utilitários locais do diagnóstico foram removidos. O commit `dc414bd` habilitou no Blueprint a entrada Telegram e o processamento/armazenamento de anexos. A validação S5.2 concluiu com um PDF real armazenado no bucket privado.
 
 Os valores das credenciais não pertencem à documentação nem ao repositório. Arquivos locais `.env.*` de diagnóstico e `work/` são ignorados pelo Git e excluídos da imagem.
+
+## Correção da inicialização Google em 24/10/2026
+
+Os deploys `dep-dbehv7ga6lpc73e9edm0` e `dep-dbei38bphbkc739qfoa0` falharam por ausência do bean `RestClient.Builder`. No Spring Boot 4, o cliente HTTP precisa do starter `spring-boot-starter-restclient`, acrescentado ao `pom.xml`. A validação revelou também dois construtores em `GmailSummarySource` sem seleção explícita; o construtor de produção recebeu `@Autowired`.
+
+O teste existente `GabineteDigitalApplicationTests` passou após as correções, sem importar `.env`, com H2 e schema gerado pelo Hibernate. Flyway ficou desligado somente nessa execução: o H2 não suporta o índice parcial PostgreSQL da V15. Nenhuma migração de produção foi alterada.
+
+As sete variáveis Google presentes no `.env` foram aplicadas ao serviço por merge, sem substituir as demais variáveis. `GOOGLE_OAUTH_ENABLED=true`; o e-mail permitido permanece opcional. A chave de criptografia foi validada como Base64 de 32 bytes. O resumo automático segue desligado. Falta confirmar o novo deploy e obter a autorização da conta do cliente.

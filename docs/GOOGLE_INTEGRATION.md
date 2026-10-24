@@ -38,6 +38,8 @@ https://gabinete-digital-bot.onrender.com/api/integrations/google/oauth/callback
 
 Em Render → serviço `gabinete-digital-bot` → **Environment**, defina:
 
+O `.env` local não é enviado ao Render. As entradas `sync: false` do Blueprint pedem segredos apenas na criação inicial do serviço; adicioná-las depois ao `render.yaml` não cria automaticamente essas variáveis em um serviço existente. Nesse caso, adicione as variáveis abaixo ao serviço existente, preservando as demais configurações.
+
 | Variável | Valor |
 | --- | --- |
 | `GOOGLE_OAUTH_ENABLED` | `true` |

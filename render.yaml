@@ -16,17 +16,17 @@ services:
       - key: AI_PROVIDER
         value: simulated
       - key: TELEGRAM_ENABLED
-        value: "false"
+        value: "true"
       - key: TELEGRAM_WORKER_ENABLED
-        value: "false"
+        value: "true"
       - key: TELEGRAM_SEND_ENABLED
         value: "false"
       - key: TELEGRAM_NOTIFICATIONS_ENABLED
         value: "false"
       - key: TELEGRAM_ATTACHMENTS_ENABLED
-        value: "false"
+        value: "true"
       - key: ATTACHMENT_STORAGE_PROVIDER
-        value: disabled
+        value: supabase
       - key: SUPABASE_STORAGE_BUCKET
         value: gabinete-attachments
       - key: SPRING_DATASOURCE_URL

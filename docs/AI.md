@@ -26,6 +26,9 @@ O Spring carrega `.env` da pasta de execucao usando importacao opcional como Jav
 | `AI_MONTHLY_BUDGET_USD` | `0.00` | Teto mensal local em USD; zero deixa o bloqueio desativado |
 | `AI_INPUT_USD_PER_MILLION_TOKENS` | `0.10` | Tarifa padrão de entrada usada no custo estimado |
 | `AI_OUTPUT_USD_PER_MILLION_TOKENS` | `0.50` | Tarifa padrão de saída usada no custo estimado |
+| `AUDIO_TRANSCRIPTION_ENABLED` | `false` | Ativa transcrição e interpretação de áudio no fluxo Telegram |
+| `OPENAI_TRANSCRIPTION_MODEL` | `gpt-transcribe` | Modelo para transcrição de arquivos de áudio |
+| `OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS` | `120` | Timeout da chamada de transcrição |
 | `CONVERSATION_HISTORY_TURNS` | `8` | Maximo de turnos anteriores completos enviados a IA |
 | `CONVERSATION_HISTORY_MAX_CHARACTERS` | `24000` | Limite de caracteres do historico anterior, sem contar o pedido atual e as instrucoes |
 | `CONVERSATION_TOOL_CONTEXT_MAX_CHARACTERS` | `6000` | Limite da representacao historica dos resultados de ferramentas |
@@ -35,6 +38,8 @@ O limite total de tokens agora também restringe o `max_output_tokens` da próxi
 O modelo registra uma linha por chamada em `llm_call_metrics`, com provedor, modelo, esforço, tokens informados pela API, duração e custo estimado. O endpoint local `GET /api/assistant/usage` mostra o acumulado do mês UTC, o valor reservado e até 50 chamadas recentes, sem texto do usuário nem argumentos das ferramentas. A resposta de cada mensagem também inclui `estimatedCostUsd` e `durationMs`.
 
 Para `gpt-6-luna`, os valores padrão são US$ 0,10 por milhão de tokens de entrada e US$ 0,50 por milhão de tokens de saída. O custo é calculado com base em tokens concluídos, cobrando entrada pela tarifa sem cache como estimativa conservadora; tokens de raciocínio já estão incluídos na saída. A tarifa vigente deve ser conferida na [página oficial do modelo GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) e atualizada no `.env` se o modelo ou a modalidade de processamento mudar.
+
+Quando `AUDIO_TRANSCRIPTION_ENABLED=true`, áudios no Telegram usam a mesma `OPENAI_API_KEY` e o endpoint oficial de transcrição com `gpt-transcribe`; a chamada seguinte ao assistente usa o modelo e o esforço configurados em `OPENAI_MODEL` e `OPENAI_REASONING_EFFORT`, mesmo que o fluxo de texto continue simulado. A tabela oficial lista `gpt-transcribe` a US$ 0,0045 por minuto de áudio. Essa cobrança por duração ainda não aparece no relatório de custo por tokens; inclua-a no acompanhamento e confira a [página oficial de preços](https://developers.openai.com/api/docs/pricing) antes de ativar. A flag permanece desligada no Render até validação controlada.
 
 Para ativar o teto local, defina `AI_MONTHLY_BUDGET_USD` no `.env`. Antes de cada chamada, a aplicação reserva uma estimativa baseada em duas vezes o tamanho em caracteres da entrada serializada e no máximo de tokens de saída permitido; após uma resposta concluída, troca a reserva pelo valor calculado dos tokens reportados. Se houver falha sem informação de uso, a reserva permanece contabilizada até o mês UTC seguinte, para não liberar espaço como se a cobrança fosse zero. Esse controle é uma proteção estimada: uma chamada pode ultrapassar a reserva e falhas podem ter uso não reportado. Configure também um limite de gastos no provedor para uma proteção independente.
 

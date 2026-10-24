@@ -26,7 +26,7 @@ Uma tarefa que funciona apenas com simulação não conclui a tarefa de integra�
 | S2 | Conversa por texto e ferramentas de IA | Memória, apelidos e métricas validados; avaliação ampla pendente |
 | S3 | Trabalhos persistentes, lembretes e `summary` | Fila, agendamentos e snapshots entregues; janelas de atraso configuráveis; ciência de alertas e política final pendentes |
 | S4 | Telegram e aprovações | Texto, aprovações e entregas agendadas implementados; piloto real e regras finais pendentes |
-| S5 | Áudio, comprovantes e `document-extraction` | S5.1 e S5.2 concluídas; intake e armazenamento de anexos validados pelo Telegram; áudio e extração de documentos seguem no backlog |
+| S5 | Áudio, comprovantes e `document-extraction` | S5.1 e S5.2 concluídas; S5.3 implementada e aguardando validação com áudio real; extração de comprovantes e documentos segue no backlog |
 | S6 | Planilhas, Google Agenda e Gmail | Acessos e definição das fontes pendentes |
 | S7 | Operação e piloto com o cliente | Planejada após fluxos essenciais e proteção de acesso |
 
@@ -99,7 +99,7 @@ Objetivo: aceitar os formatos escolhidos pelo cliente e encaminhar extrações �
 | --- | --- | --- | --- | --- |
 | S5.1 | Concluído | Definir armazenamento e política de anexos | Tipos, tamanho, retenção, acesso e limites documentados; metadados separados do conteúdo | Política em `ATTACHMENTS.md`: Supabase Storage privado; tipos e limites iniciais; expiração em 30 dias; exclusão confirmada; backup de até 30 dias como meta |
 | S5.2 | Concluído | Receber e armazenar anexos Telegram | Download autorizado, validação e trabalho persistido; arquivo não publicado por padrão | PDF real enviado pelo usuário: registro `STORED`, tipo detectado `application/pdf`, 617 bytes; objeto correspondente confirmado pela listagem autenticada do bucket privado; webhook sem erros e sem atualizações pendentes |
-| S5.3 | Backlog | Transcrever áudio | Transcrição segue o fluxo de texto; falhas e trechos incertos geram tratamento adequado | S5.2, D2 e suporte do provedor escolhido |
+| S5.3 | Em validação | Transcrever áudio | Transcrição segue o fluxo de texto; falhas e trechos incertos geram tratamento adequado | Implementação com `gpt-transcribe`, conversão OGG/Opus para MP3, entrada efêmera e tratamento seguro de falha; falta ativar a flag e validar com áudio real no Telegram |
 | S5.4 | Backlog | Extrair comprovantes e fotos | `document-extraction` identifica dados; lacunas ou ambiguidade não geram despesa incorreta | S5.2; exemplos fictícios agora e D6 depois |
 | S5.5 | Backlog | Processar documentos extensos | Particionamento, limites, referência de origem e indicação de cobertura parcial | S3.1, S5.2 e provedor configurado |
 | S5.6 | Backlog | Gerar resumos, pendências, análises e rascunhos | Resultado referencia conteúdo fornecido e permite revisão humana; sem protocolo ou prazo autônomo | S5.5; não prometer validação jurídica automática |
@@ -165,6 +165,7 @@ Objetivo: disponibilizar uma primeira versão utilizável com capacidade de recu
 | 24/10/2026 | Validação real de Storage: PDF mínimo temporário enviado, baixado e excluído do bucket privado; listagem confirmou remoção. |
 | 24/10/2026 | Preparação para Render: Dockerfile Java 21, `.dockerignore` que exclui `.env`/artefatos locais e Blueprint `render.yaml` criados. O Blueprint Free mantém IA, Telegram, resumo e anexos desligados e guarda credenciais como campos a preencher no painel. `PUBLIC_WEBHOOK_ONLY` permitirá `GET /actuator/health` sem detalhes para o monitor externo planejado. Render Free pode reiniciar instâncias e o cron nativo tem cobrança mínima; S7.2 continuava bloqueada até Git remoto, conexão Supabase Postgres e deploy. |
 | 24/10/2026 | S5.2 concluída: PDF de teste recebido pelo webhook real e armazenado no bucket privado. Banco registrou `STORED`, tipo `application/pdf`, 617 bytes; a listagem autenticada do Storage confirmou o objeto. Telegram reportou zero atualizações pendentes e nenhum erro de webhook. OpenAI, respostas automáticas e notificações continuaram desligadas. |
+| 24/10/2026 | S5.3 implementada: áudio OGG/Opus é convertido para MP3 com FFmpeg; MP3/M4A seguem à API OpenAI `gpt-transcribe`. O texto reconhecido é encaminhado ao assistente em memória e o histórico salva somente um marcador, nunca a transcrição. Falha ou idioma não identificado recebe tratamento seguro; valores, nomes e datas ambíguos devem ser confirmados. Compilação Java 21 passou com testes ignorados. `AUDIO_TRANSCRIPTION_ENABLED` continua desligada no Render; sem chamadas pagas e sem teste com áudio real. Custo por minuto ainda não entra no relatório de tokens; medir na S5.7. |
 | --- | --- |
 | 23/10/2026 | Quadro criado com sete sprints, base entregue registrada e dependências externas separadas. Próxima tarefa sugerida: S2.1. |
 | 23/10/2026 | OpenAI escolhido. S2.1, S2.2 e S2.3 concluídas; S2.7 e S2.8 parciais. 21 testes passaram, incluindo contrato HTTP local da Responses API. S2.6 permanece bloqueada até validação real. Próxima tarefa: S2.4. |

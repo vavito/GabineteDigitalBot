@@ -40,7 +40,15 @@ O limite de 20 MB respeita o tamanho máximo de download da Bot API padrão do T
 
 O código da S5.2 valida assinatura e tamanho do conteúdo e verifica a duração informada pelo Telegram; trabalhos de anexo têm cinco tentativas, espaçadas por seis horas. O limite de 50 páginas será aplicado pelo processador de documentos da S5.5. A exclusão antecipada com confirmação ainda precisa ser implementada. A legenda do Telegram fica numa tabela separada dos metadados e é apagada após falha definitiva ou expiração do arquivo.
 
-As migrações V15–V17 foram aplicadas no PostgreSQL local. A aplicação iniciou em modo controlado, sem servidor HTTP ou integrações externas, e validou o esquema. A compilação Java 21 foi feita em cópia isolada dos fontes. Um PDF mínimo temporário foi enviado ao bucket e baixado com autorização (HTTP 200); a exclusão respondeu HTTP 200 e a listagem confirmou que o objeto foi removido. Não foram executados testes automatizados nem testado o recebimento pelo Telegram; áudio, OCR, extração de recibos e documentos serão tratados nas S5.3–S5.5.
+As migrações V15–V17 foram aplicadas no PostgreSQL local. A aplicação iniciou em modo controlado, sem servidor HTTP ou integrações externas, e validou o esquema. Um PDF mínimo temporário foi enviado ao bucket e baixado com autorização (HTTP 200); a exclusão respondeu HTTP 200 e a listagem confirmou que o objeto foi removido.
+
+### S5.3 — áudio
+
+O worker mantém o áudio no Storage privado pelo prazo aprovado e, quando `AUDIO_TRANSCRIPTION_ENABLED=true`, converte OGG/Opus para MP3 com FFmpeg e chama `gpt-transcribe`. MP3 e M4A são enviados sem conversão. O texto reconhecido fica apenas em memória durante o pedido ao assistente; a conversa salva um marcador sem o conteúdo da transcrição. Respostas usam a mesma validação de ferramentas, aprovações e fila de entrega do texto.
+
+O endpoint informa os idiomas reconhecidos, mas não fornece uma medida de confiança por trecho neste fluxo. Se o idioma não for identificado ou o texto vier vazio, o bot pede um novo áudio. A mensagem enviada ao assistente ressalta que valores, nomes e datas ambíguos devem ser confirmados antes de registrar. Falha depois da transcrição gera uma orientação para conferir dados antes de repetir, para reduzir o risco de duplicidade.
+
+O Render continua com `AUDIO_TRANSCRIPTION_ENABLED=false`; assim, a implementação não faz chamadas pagas até a ativação e um teste controlado. A imagem de produção inclui FFmpeg. Não foram executados testes automatizados nem houve teste com áudio real nesta tarefa. A retenção do arquivo segue os 30 dias já configurados.
 
 ## Cópias de segurança e pendências
 

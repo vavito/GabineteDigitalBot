@@ -21,7 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 @ConditionalOnProperty(prefix = "app.attachments", name = "enabled", havingValue = "true")
 public class TelegramAttachmentWorker {
     private static final String WORKER_ID = "telegram-attachment-worker";
-    private static final Duration LEASE = Duration.ofMinutes(10);
+    private static final Duration LEASE = Duration.ofMinutes(30);
     private static final Duration RETRY_DELAY = Duration.ofHours(6);
     private static final Duration FILE_RETENTION = Duration.ofDays(30);
 
@@ -30,18 +30,21 @@ public class TelegramAttachmentWorker {
     private final TelegramAttachmentDownloader downloader;
     private final TelegramAttachmentValidator validator;
     private final ObjectProvider<AttachmentStorageGateway> storageProvider;
+    private final ObjectProvider<TelegramAudioProcessor> audioProcessorProvider;
     private final AttachmentProperties properties;
     private final ObjectMapper mapper;
 
     public TelegramAttachmentWorker(JobQueueService jobs, TelegramAttachmentRepository attachments,
                                     TelegramAttachmentDownloader downloader, TelegramAttachmentValidator validator,
                                     ObjectProvider<AttachmentStorageGateway> storageProvider,
+                                    ObjectProvider<TelegramAudioProcessor> audioProcessorProvider,
                                     AttachmentProperties properties, ObjectMapper mapper) {
         this.jobs = jobs;
         this.attachments = attachments;
         this.downloader = downloader;
         this.validator = validator;
         this.storageProvider = storageProvider;
+        this.audioProcessorProvider = audioProcessorProvider;
         this.properties = properties;
         this.mapper = mapper;
     }
@@ -86,6 +89,10 @@ public class TelegramAttachmentWorker {
             Instant storedAt = Instant.now();
             attachments.markStored(attachment.id(), objectPath, detected.mimeType(), content.length,
                 sha256(content), storedAt, storedAt.plus(FILE_RETENTION));
+            if (attachment.kind() == TelegramAttachmentKind.AUDIO || attachment.kind() == TelegramAttachmentKind.VOICE) {
+                TelegramAudioProcessor audioProcessor = audioProcessorProvider.getIfAvailable();
+                if (audioProcessor != null) audioProcessor.process(attachment, content, detected);
+            }
             jobs.complete(job.id(), job.claimToken());
             return Optional.of(attachment.id());
         } catch (TelegramAttachmentException | AttachmentStorageException failure) {

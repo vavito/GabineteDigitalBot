@@ -41,7 +41,8 @@ public class TelegramAttachmentRepository {
     public Optional<TelegramAttachmentRecord> find(UUID id) {
         return jdbc.query("""
             select id, file_id, kind, original_file_name, declared_mime_type, declared_size_bytes,
-                   duration_seconds, received_at, expires_at, status, storage_object_path
+                   duration_seconds, received_at, expires_at, status, storage_object_path,
+                   update_id, user_id, chat_id, message_id
             from telegram_attachments where id = ?
             """, TelegramAttachmentRepository::map, id).stream().findFirst();
     }
@@ -146,7 +147,8 @@ public class TelegramAttachmentRepository {
         return new TelegramAttachmentRecord(rs.getObject("id", UUID.class), rs.getString("file_id"),
             TelegramAttachmentKind.valueOf(rs.getString("kind")), rs.getString("original_file_name"),
             rs.getString("declared_mime_type"), size, duration, receivedAt.toInstant(), expiresAt.toInstant(),
-            rs.getString("status"), rs.getString("storage_object_path"));
+            rs.getString("status"), rs.getString("storage_object_path"), rs.getLong("update_id"),
+            rs.getLong("user_id"), rs.getLong("chat_id"), rs.getLong("message_id"));
     }
 
     private static String cleanFileName(String fileName) {

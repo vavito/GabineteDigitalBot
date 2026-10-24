@@ -26,7 +26,18 @@ public class AssistantRequestStore {
     /** A committed claim excludes retries/concurrent duplicates before any model call or write. */
     @Transactional
     public Claim claim(UUID id,UUID requestedConversationId,String message) {
-        var hash=hash(message);
+        return claim(id, requestedConversationId, message, message, hash(message));
+    }
+    /** Stores only a safe marker while using transient input for this request's model call. */
+    @Transactional
+    public Claim claimTransient(UUID id, UUID requestedConversationId, String transientMessage,
+                                String persistedMessage, String idempotencyKey) {
+        if (transientMessage == null || transientMessage.isBlank() || persistedMessage == null || persistedMessage.isBlank()
+            || idempotencyKey == null || idempotencyKey.isBlank())
+            throw new IllegalArgumentException("Mensagem temporaria invalida.");
+        return claim(id, requestedConversationId, transientMessage, persistedMessage, hash(idempotencyKey));
+    }
+    private Claim claim(UUID id, UUID requestedConversationId, String message, String persistedMessage, String hash) {
         var existing=repository.findById(id);
         if (existing.isPresent()) {
             var request=existing.get();
@@ -59,7 +70,7 @@ public class AssistantRequestStore {
         request.conversationId=conversation.id; request.turnIndex=conversation.nextTurn;
         request.status="RUNNING"; request.createdAt=Instant.now();
         repository.saveAndFlush(request);
-        messages.saveAndFlush(new ConversationMessage(conversation.id,id,request.turnIndex,"user",message,null));
+        messages.saveAndFlush(new ConversationMessage(conversation.id,id,request.turnIndex,"user",persistedMessage,null));
         return new Claim(conversation.id,request.turnIndex,Optional.empty());
     }
     @Transactional

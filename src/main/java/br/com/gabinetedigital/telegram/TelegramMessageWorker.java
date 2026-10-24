@@ -1,6 +1,7 @@
 package br.com.gabinetedigital.telegram;
 
 import br.com.gabinetedigital.ai.AssistantService;
+import br.com.gabinetedigital.ai.LlmGateway;
 import br.com.gabinetedigital.approval.ApprovalService;
 import br.com.gabinetedigital.approval.PendingActionStatus;
 import br.com.gabinetedigital.approval.TelegramApprovalNotificationService;
@@ -60,17 +61,7 @@ public class TelegramMessageWorker {
             ensureConversation(conversationId);
 
             var reply = assistant.respond(requestId, conversationId, message.userId(), message.text());
-            var pendingActionId = pendingActionId(reply);
-            var approval = pendingActionId.flatMap(id -> approvals.find(id, message.userId()));
-            var deliveryId = approval.filter(action -> action.status() == PendingActionStatus.PENDING)
-                .map(action -> approvalNotifications.enqueue(action, message.chatId()))
-                .orElseGet(() -> {
-                    String content = boundedContent(reply.text());
-                    var delivery = deliveries.create(new DeliverySubmission(
-                        "telegram:assistant:update:" + message.updateId(), "TELEGRAM",
-                        Long.toString(message.chatId()), content, 3));
-                    return delivery.id();
-                });
+            var deliveryId = enqueueReply(reply, message.updateId(), message.userId(), message.chatId());
 
             jobs.complete(job.id(), job.claimToken());
             return Optional.of(new TelegramMessageProcessingResult(job.id(), requestId,
@@ -81,6 +72,46 @@ public class TelegramMessageWorker {
                     + failure.getClass().getSimpleName() + ").");
             return Optional.empty();
         }
+    }
+
+    /** Runs an audio transcript through the same assistant and approval flow without storing the transcript. */
+    public TelegramMessageProcessingResult processAudioTranscript(TelegramAttachmentRecord attachment,
+                                                                  String transcript, LlmGateway audioGateway) {
+        if (attachment == null || transcript == null || transcript.isBlank() || audioGateway == null)
+            throw new IllegalArgumentException("Transcrição de áudio inválida.");
+        UUID requestId = stableId("telegram:update:" + attachment.updateId());
+        UUID conversationId = stableId("telegram:chat:" + attachment.chatId());
+        ensureConversation(conversationId);
+        String ephemeralMessage = "Mensagem enviada por áudio. A transcrição automática pode conter erros; "
+            + "confirme valores, nomes e datas quando houver ambiguidade antes de registrar qualquer dado.\n\n"
+            + transcript;
+        var reply = assistant.respondTransient(requestId, conversationId, attachment.userId(), ephemeralMessage,
+            "O usuário enviou um áudio; o texto transcrito não foi mantido no histórico.",
+            "telegram-audio:" + attachment.id(), audioGateway);
+        UUID deliveryId = enqueueReply(reply, attachment.updateId(), attachment.userId(), attachment.chatId());
+        return new TelegramMessageProcessingResult(null, requestId, deliveryId, reply.status());
+    }
+
+    public UUID enqueueAudioTranscriptionFailure(TelegramAttachmentRecord attachment) {
+        String content = "Não consegui transcrever esse áudio. Confira se a gravação está clara e envie-a novamente.";
+        return deliveries.create(new DeliverySubmission("telegram:attachment:" + attachment.id() + ":transcription-failure",
+            "TELEGRAM", Long.toString(attachment.chatId()), content, 3)).id();
+    }
+
+    public UUID enqueueAudioResponseFailure(TelegramAttachmentRecord attachment) {
+        String content = "O áudio foi transcrito, mas não consegui confirmar o resultado do pedido. Confira tarefas e despesas antes de reenviar para evitar duplicidade.";
+        return deliveries.create(new DeliverySubmission("telegram:attachment:" + attachment.id() + ":response-failure",
+            "TELEGRAM", Long.toString(attachment.chatId()), content, 3)).id();
+    }
+
+    private UUID enqueueReply(br.com.gabinetedigital.ai.AssistantResult reply, long updateId, long userId, long chatId) {
+        var pendingActionId = pendingActionId(reply);
+        var approval = pendingActionId.flatMap(id -> approvals.find(id, userId));
+        return approval.filter(action -> action.status() == PendingActionStatus.PENDING)
+            .map(action -> approvalNotifications.enqueue(action, chatId))
+            .orElseGet(() -> deliveries.create(new DeliverySubmission(
+                "telegram:assistant:update:" + updateId, "TELEGRAM", Long.toString(chatId),
+                boundedContent(reply.text()), 3)).id());
     }
 
     private static void validate(TelegramIncomingMessage message) {

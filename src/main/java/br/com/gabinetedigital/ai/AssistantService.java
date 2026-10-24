@@ -42,6 +42,18 @@ public class AssistantService {
     }
     public AssistantResult respond(UUID id,UUID conversationId,long authorizedTelegramUserId,String message) {
         var claim=store.claim(id,conversationId,message);
+        return respond(id, conversationId, authorizedTelegramUserId, message, claim, gateway);
+    }
+    /** Processes ephemeral input while persisting only the supplied safe history marker. */
+    public AssistantResult respondTransient(UUID id, UUID conversationId, long authorizedTelegramUserId,
+                                             String message, String persistedUserMarker, String idempotencyKey,
+                                             LlmGateway requestGateway) {
+        Objects.requireNonNull(requestGateway, "requestGateway");
+        var claim=store.claimTransient(id,conversationId,message,persistedUserMarker,idempotencyKey);
+        return respond(id, conversationId, authorizedTelegramUserId, message, claim, requestGateway);
+    }
+    private AssistantResult respond(UUID id, UUID conversationId, long authorizedTelegramUserId, String message,
+                                    AssistantRequestStore.Claim claim, LlmGateway requestGateway) {
         if (claim.cached().isPresent()) return claim.cached().get();
         long requestStarted=System.nanoTime();
         var input=new ArrayList<Map<String,Object>>();
@@ -66,12 +78,12 @@ public class AssistantService {
                 if (remainingTokens<=0) break;
                 int outputLimit=(int)Math.min(properties.maxOutputTokens(),remainingTokens);
                 AiUsageService.CallReservation reservation=null;
-                if (usageMetrics!=null) reservation=usageMetrics.beginCall(id,callIndex,gateway.provider(),gateway.model(),
+                if (usageMetrics!=null) reservation=usageMetrics.beginCall(id,callIndex,requestGateway.provider(),requestGateway.model(),
                     properties.effort(),estimateInputTokenUpperBound(prompt,input,availableTools),outputLimit);
                 long callStarted=System.nanoTime();
                 LlmGateway.Reply reply;
                 try {
-                    reply=gateway.respond(prompt,List.copyOf(input),availableTools,outputLimit);
+                    reply=requestGateway.respond(prompt,List.copyOf(input),availableTools,outputLimit);
                 } catch (RuntimeException ex) {
                     if (reservation!=null) usageMetrics.failedCall(reservation.id(),TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-callStarted));
                     throw ex;
@@ -124,7 +136,7 @@ public class AssistantService {
             status="FAILED";
             text="Falha no processamento. Confira toolResults antes de tentar outro pedido.";
         }
-        var result=new AssistantResult(id,claim.conversationId(),gateway.provider(),gateway.model(),status,text,List.copyOf(results),
+        var result=new AssistantResult(id,claim.conversationId(),requestGateway.provider(),requestGateway.model(),status,text,List.copyOf(results),
             new LlmGateway.Usage(in,out,reasoning),estimatedCost,TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-requestStarted));
         store.finish(result);
         return result;

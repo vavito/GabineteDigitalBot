@@ -10,6 +10,7 @@ import br.com.gabinetedigital.conversation.ConversationRepository;
 import br.com.gabinetedigital.delivery.DeliveryService;
 import br.com.gabinetedigital.delivery.DeliverySubmission;
 import br.com.gabinetedigital.documentextraction.ReceiptExtractionResult;
+import br.com.gabinetedigital.documentextraction.DocumentAnalysisResult;
 import br.com.gabinetedigital.jobs.JobQueueService;
 import br.com.gabinetedigital.jobs.JobRecord;
 import java.nio.charset.StandardCharsets;
@@ -162,6 +163,22 @@ public class TelegramMessageWorker {
             "TELEGRAM", Long.toString(attachment.chatId()), content, 3)).id();
     }
 
+    public UUID enqueueDocumentAnalysis(TelegramAttachmentRecord attachment, String content) {
+        if (attachment == null || content == null || content.isBlank())
+            throw new IllegalArgumentException("Resultado de análise de PDF inválido.");
+        return deliveries.create(new DeliverySubmission("telegram:attachment:" + attachment.id() + ":pdf-analysis",
+            "TELEGRAM", Long.toString(attachment.chatId()), boundedTelegramContent(content), 3)).id();
+    }
+
+    public UUID enqueueDocumentAnalysisFailure(TelegramAttachmentRecord attachment, String safeMessage) {
+        String content = safeMessage == null || safeMessage.isBlank()
+            ? "Não consegui analisar este PDF. Confira o arquivo e tente novamente."
+            : safeMessage.strip();
+        if (content.length() > 1_000) content = content.substring(0, 1_000);
+        return deliveries.create(new DeliverySubmission("telegram:attachment:" + attachment.id() + ":pdf-analysis-failure",
+            "TELEGRAM", Long.toString(attachment.chatId()), content, 3)).id();
+    }
+
     private UUID enqueueReply(br.com.gabinetedigital.ai.AssistantResult reply, long updateId, long userId, long chatId) {
         var pendingActionId = pendingActionId(reply);
         var approval = pendingActionId.flatMap(id -> approvals.find(id, userId));
@@ -225,5 +242,12 @@ public class TelegramMessageWorker {
             offset += Character.charCount(codePoint);
         }
         return bounded.append(suffix).toString();
+    }
+
+    private static String boundedTelegramContent(String content) {
+        final int maxCharacters = 3_800;
+        if (content.length() <= maxCharacters) return content;
+        return content.substring(0, maxCharacters - 55).stripTrailing()
+            + "\n\n[Resumo encurtado. Peça um ponto específico para aprofundar.]";
     }
 }

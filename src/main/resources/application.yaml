@@ -38,6 +38,13 @@ app:
       timeout-seconds: ${OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS:120}
     document-extraction:
       enabled: ${DOCUMENT_EXTRACTION_ENABLED:false}
+    document-analysis:
+      enabled: ${DOCUMENT_ANALYSIS_ENABLED:false}
+      max-pages: ${ATTACHMENT_MAX_DOCUMENT_PAGES:50}
+      max-chunk-characters: ${PDF_ANALYSIS_MAX_CHUNK_CHARACTERS:18000}
+      max-chunks: ${PDF_ANALYSIS_MAX_CHUNKS:12}
+      max-characters-per-page: ${PDF_ANALYSIS_MAX_CHARACTERS_PER_PAGE:40000}
+      max-extracted-characters: ${PDF_ANALYSIS_MAX_EXTRACTED_CHARACTERS:250000}
     storage:
       provider: ${ATTACHMENT_STORAGE_PROVIDER:disabled}
       base-url: ${SUPABASE_URL:}

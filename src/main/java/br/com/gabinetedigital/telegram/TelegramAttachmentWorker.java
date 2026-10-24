@@ -32,6 +32,7 @@ public class TelegramAttachmentWorker {
     private final ObjectProvider<AttachmentStorageGateway> storageProvider;
     private final ObjectProvider<TelegramAudioProcessor> audioProcessorProvider;
     private final ObjectProvider<TelegramDocumentExtractionProcessor> documentExtractionProcessorProvider;
+    private final ObjectProvider<TelegramPdfAnalysisProcessor> pdfAnalysisProcessorProvider;
     private final AttachmentProperties properties;
     private final ObjectMapper mapper;
 
@@ -40,6 +41,7 @@ public class TelegramAttachmentWorker {
                                     ObjectProvider<AttachmentStorageGateway> storageProvider,
                                     ObjectProvider<TelegramAudioProcessor> audioProcessorProvider,
                                     ObjectProvider<TelegramDocumentExtractionProcessor> documentExtractionProcessorProvider,
+                                    ObjectProvider<TelegramPdfAnalysisProcessor> pdfAnalysisProcessorProvider,
                                     AttachmentProperties properties, ObjectMapper mapper) {
         this.jobs = jobs;
         this.attachments = attachments;
@@ -48,6 +50,7 @@ public class TelegramAttachmentWorker {
         this.storageProvider = storageProvider;
         this.audioProcessorProvider = audioProcessorProvider;
         this.documentExtractionProcessorProvider = documentExtractionProcessorProvider;
+        this.pdfAnalysisProcessorProvider = pdfAnalysisProcessorProvider;
         this.properties = properties;
         this.mapper = mapper;
     }
@@ -99,6 +102,10 @@ public class TelegramAttachmentWorker {
             if ("image/jpeg".equals(detected.mimeType()) || "image/png".equals(detected.mimeType())) {
                 TelegramDocumentExtractionProcessor extraction = documentExtractionProcessorProvider.getIfAvailable();
                 if (extraction != null) extraction.process(attachment, content, detected);
+            }
+            if ("application/pdf".equals(detected.mimeType())) {
+                TelegramPdfAnalysisProcessor pdfAnalysis = pdfAnalysisProcessorProvider.getIfAvailable();
+                if (pdfAnalysis != null) pdfAnalysis.process(attachment, content);
             }
             jobs.complete(job.id(), job.claimToken());
             return Optional.of(attachment.id());

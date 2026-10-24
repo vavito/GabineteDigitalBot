@@ -2,6 +2,8 @@ package br.com.gabinetedigital.ai;
 
 import br.com.gabinetedigital.documentextraction.DocumentExtractionGateway;
 import br.com.gabinetedigital.documentextraction.DocumentExtractionProperties;
+import br.com.gabinetedigital.documentextraction.DocumentAnalysisGateway;
+import br.com.gabinetedigital.documentextraction.DocumentAnalysisProperties;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -12,7 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @Configuration
 @EnableConfigurationProperties({AiProperties.class,AiCostProperties.class,AudioTranscriptionProperties.class,
-    DocumentExtractionProperties.class})
+    DocumentExtractionProperties.class,DocumentAnalysisProperties.class})
 public class AiConfiguration {
     @Bean
     @Primary
@@ -58,5 +60,17 @@ public class AiConfiguration {
             .connectTimeout(Duration.ofSeconds(properties.timeoutSeconds()))
             .followRedirects(HttpClient.Redirect.NEVER).build();
         return new OpenAiDocumentExtractionGateway(client, properties, usageService, mapper);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "app.attachments.document-analysis", name = "enabled", havingValue = "true")
+    DocumentAnalysisGateway documentAnalysisGateway(AiProperties properties, AiUsageService usageService,
+                                                    ObjectMapper mapper) {
+        if (properties.apiKey() == null || properties.apiKey().isBlank())
+            throw new IllegalStateException("Configure OPENAI_API_KEY para analisar documentos PDF.");
+        var client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(properties.timeoutSeconds()))
+            .followRedirects(HttpClient.Redirect.NEVER).build();
+        return new OpenAiDocumentAnalysisGateway(client, properties, usageService, mapper);
     }
 }

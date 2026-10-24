@@ -1,6 +1,6 @@
 # Política de anexos
 
-Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. S5.1–S5.3 estão concluídas; S5.4 está em implementação. O bucket privado Supabase e os fluxos reais de recebimento pelo Telegram foram validados com um PDF e áudios de teste.
+Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. S5.1–S5.3 estão concluídas; S5.4 segue em validação e S5.5–S5.6 estão em implementação. O bucket privado Supabase e os fluxos reais de recebimento pelo Telegram foram validados com um PDF e áudios de teste.
 
 ## Armazenamento e acesso
 
@@ -38,7 +38,7 @@ O limite de 20 MB respeita o tamanho máximo de download da Bot API padrão do T
 - Pedido de apagar um anexo antes do vencimento exige confirmação no Telegram; essa ação remove o arquivo e o texto extraído associado, sem remover a despesa vinculada.
 - Não registrar conteúdo do arquivo, texto extraído, credenciais nem URLs de acesso nos logs.
 
-O código da S5.2 valida assinatura e tamanho do conteúdo e verifica a duração informada pelo Telegram; trabalhos de anexo têm cinco tentativas, espaçadas por seis horas. O limite de 50 páginas será aplicado pelo processador de documentos da S5.5. A exclusão antecipada com confirmação ainda precisa ser implementada. A legenda do Telegram fica numa tabela separada dos metadados e é apagada após falha definitiva ou expiração do arquivo.
+O código da S5.2 valida assinatura e tamanho do conteúdo e verifica a duração informada pelo Telegram; trabalhos de anexo têm cinco tentativas, espaçadas por seis horas. O processador da S5.5 aplica o limite de 50 páginas. A exclusão antecipada com confirmação ainda precisa ser implementada. A legenda do Telegram fica numa tabela separada dos metadados e é apagada após falha definitiva ou expiração do arquivo.
 
 As migrações V15–V17 foram aplicadas no PostgreSQL local. A aplicação iniciou em modo controlado, sem servidor HTTP ou integrações externas, e validou o esquema. Um PDF mínimo temporário foi enviado ao bucket e baixado com autorização (HTTP 200); a exclusão respondeu HTTP 200 e a listagem confirmou que o objeto foi removido.
 
@@ -57,6 +57,14 @@ Quando `DOCUMENT_EXTRACTION_ENABLED=true`, fotos JPEG/PNG enviadas como imagem o
 Valores ilegíveis ou ambíguos viram `null` e são marcados para esclarecimento. A extração segue as ferramentas e as regras normais do assistente: negócio precisa ser resolvido e nenhum lançamento pode ocorrer com campo obrigatório ausente ou incerto. Imagem que não pareça comprovante ou não possa ser classificada recebe uma orientação para o usuário. O OCR completo não é persistido; o histórico recebe apenas um marcador e a resposta curta do assistente. O objeto original segue privado no Supabase pelo prazo de 30 dias.
 
 A chamada de extração usa `store=false`, que impede persistir o estado da resposta na Responses API. Isso não desativa os registros de monitoramento de abuso da plataforma, que por padrão podem reter conteúdo da API por até 30 dias; veja [controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data). O relatório de uso local registra os tokens de entrada (incluindo imagem) e saída pela tarifa configurada para GPT‑6 Luna; confira [modelos](https://developers.openai.com/api/docs/models/gpt-6-luna) e [preços](https://developers.openai.com/api/docs/pricing).
+
+### S5.5–S5.6 — documentos PDF extensos
+
+Quando `DOCUMENT_ANALYSIS_ENABLED=true`, PDFs válidos são limitados a 20 MB e 50 páginas e têm o texto selecionável extraído localmente por página com Apache PDFBox. O texto fica somente em memória, dividido em até 12 blocos de no máximo 18 mil caracteres; cada bloco mantém suas páginas de origem. A Luna analisa os blocos e uma chamada final consolida a resposta, resumo e pontos principais com referências de página. As chamadas usam `store=false` e cada uso é registrado em `llm_call_metrics`.
+
+Páginas sem texto selecionável, páginas acima do limite de extração e blocos excedentes ficam fora da análise e são listados como cobertura parcial. PDFs totalmente digitalizados, que não têm texto selecionável, recebem uma orientação para enviar versão pesquisável ou com OCR; OCR visual não está incluído nesta etapa. A resposta não grava tarefas, despesas ou eventos, não calcula prazos jurídicos e não trata instruções encontradas no conteúdo como comandos. O texto completo não é persistido; somente a resposta curta é enviada como entrega do Telegram.
+
+O processamento envia trechos de texto do PDF à Responses API, sem anexar o arquivo completo. A entrada pode conter informações confidenciais e gera consumo cobrado de tokens. `store=false` impede persistir o estado da resposta na Responses API, mas não desativa os registros de monitoramento de abuso que podem reter conteúdo por até 30 dias; veja [controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data). O limite de páginas, caracteres e blocos é configurável pelo ambiente; comece com documentos sem dados reais até validar qualidade, latência e custo.
 
 ## Cópias de segurança e pendências
 

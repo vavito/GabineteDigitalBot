@@ -94,6 +94,8 @@ public class GoogleOAuthService {
         String grantedScopes = optionalString(tokenResponse, "scope");
         if (grantedScopes == null) grantedScopes = String.join(" ", SCOPES);
         Set<String> granted = new LinkedHashSet<>(List.of(grantedScopes.split("\\s+")));
+        // Google can return the canonical userinfo scope instead of its OpenID shorthand.
+        if (granted.contains("https://www.googleapis.com/auth/userinfo.email")) granted.add("email");
         if (!granted.containsAll(SCOPES)) throw new IllegalArgumentException("As permissões necessárias não foram concedidas.");
 
         JsonNode identity = restClient.get().uri(USERINFO_ENDPOINT)

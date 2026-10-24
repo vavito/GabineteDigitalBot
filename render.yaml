@@ -52,7 +52,7 @@ services:
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
       - key: GOOGLE_OAUTH_ENABLED
-        value: "false"
+        sync: false
       - key: GOOGLE_OAUTH_CLIENT_ID
         sync: false
       - key: GOOGLE_OAUTH_CLIENT_SECRET

@@ -31,6 +31,7 @@ public class TelegramAttachmentWorker {
     private final TelegramAttachmentValidator validator;
     private final ObjectProvider<AttachmentStorageGateway> storageProvider;
     private final ObjectProvider<TelegramAudioProcessor> audioProcessorProvider;
+    private final ObjectProvider<TelegramDocumentExtractionProcessor> documentExtractionProcessorProvider;
     private final AttachmentProperties properties;
     private final ObjectMapper mapper;
 
@@ -38,6 +39,7 @@ public class TelegramAttachmentWorker {
                                     TelegramAttachmentDownloader downloader, TelegramAttachmentValidator validator,
                                     ObjectProvider<AttachmentStorageGateway> storageProvider,
                                     ObjectProvider<TelegramAudioProcessor> audioProcessorProvider,
+                                    ObjectProvider<TelegramDocumentExtractionProcessor> documentExtractionProcessorProvider,
                                     AttachmentProperties properties, ObjectMapper mapper) {
         this.jobs = jobs;
         this.attachments = attachments;
@@ -45,6 +47,7 @@ public class TelegramAttachmentWorker {
         this.validator = validator;
         this.storageProvider = storageProvider;
         this.audioProcessorProvider = audioProcessorProvider;
+        this.documentExtractionProcessorProvider = documentExtractionProcessorProvider;
         this.properties = properties;
         this.mapper = mapper;
     }
@@ -92,6 +95,10 @@ public class TelegramAttachmentWorker {
             if (attachment.kind() == TelegramAttachmentKind.AUDIO || attachment.kind() == TelegramAttachmentKind.VOICE) {
                 TelegramAudioProcessor audioProcessor = audioProcessorProvider.getIfAvailable();
                 if (audioProcessor != null) audioProcessor.process(attachment, content, detected);
+            }
+            if ("image/jpeg".equals(detected.mimeType()) || "image/png".equals(detected.mimeType())) {
+                TelegramDocumentExtractionProcessor extraction = documentExtractionProcessorProvider.getIfAvailable();
+                if (extraction != null) extraction.process(attachment, content, detected);
             }
             jobs.complete(job.id(), job.claimToken());
             return Optional.of(attachment.id());

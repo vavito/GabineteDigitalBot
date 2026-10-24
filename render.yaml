@@ -27,6 +27,8 @@ services:
         value: "true"
       - key: AUDIO_TRANSCRIPTION_ENABLED
         value: "false"
+      - key: DOCUMENT_EXTRACTION_ENABLED
+        value: "false"
       - key: ATTACHMENT_STORAGE_PROVIDER
         value: supabase
       - key: SUPABASE_STORAGE_BUCKET

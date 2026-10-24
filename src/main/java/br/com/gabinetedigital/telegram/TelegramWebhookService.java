@@ -172,7 +172,9 @@ public class TelegramWebhookService {
         String name = descriptor.fileName() == null ? "" : descriptor.fileName().toLowerCase(java.util.Locale.ROOT);
         String mime = descriptor.mimeType() == null ? "" : descriptor.mimeType().toLowerCase(java.util.Locale.ROOT);
         return switch (descriptor.kind()) {
-            case DOCUMENT -> name.endsWith(".pdf") || mime.equals("application/pdf")
+            case DOCUMENT -> name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png")
+                || mime.equals("image/jpeg") || mime.equals("image/png")
+                || name.endsWith(".pdf") || mime.equals("application/pdf")
                 || name.endsWith(".docx") || mime.equals("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
             case AUDIO -> name.endsWith(".ogg") || mime.equals("audio/ogg") || mime.equals("application/ogg")
                 || name.endsWith(".mp3") || mime.equals("audio/mpeg") || name.endsWith(".m4a")

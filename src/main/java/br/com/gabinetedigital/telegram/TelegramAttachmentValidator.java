@@ -29,6 +29,12 @@ public class TelegramAttachmentValidator {
     }
 
     private static ValidatedAttachment document(byte[] bytes, String extension, String declared) {
+        if (starts(bytes, new int[]{0xFF, 0xD8, 0xFF})
+            && (extension.equals("jpg") || extension.equals("jpeg") || declared.equals("image/jpeg")))
+            return new ValidatedAttachment("jpg", "image/jpeg");
+        if (starts(bytes, new int[]{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A})
+            && (extension.equals("png") || declared.equals("image/png")))
+            return new ValidatedAttachment("png", "image/png");
         if (starts(bytes, new int[]{0x25, 0x50, 0x44, 0x46, 0x2D})
             && (extension.equals("pdf") || declared.equals("application/pdf")))
             return new ValidatedAttachment("pdf", "application/pdf");

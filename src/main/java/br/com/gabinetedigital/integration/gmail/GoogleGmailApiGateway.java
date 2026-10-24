@@ -35,10 +35,10 @@ public class GoogleGmailApiGateway implements GmailGateway {
             String search = "in:inbox after:" + Math.max(0, query.receivedAtOrAfter().getEpochSecond() - 1)
                 + " before:" + query.receivedBefore().getEpochSecond()
                 + " -category:promotions -category:social -category:forums -label:spam -label:trash";
-            String encodedListUri = UriComponentsBuilder.fromUriString(GMAIL_API + "/messages")
+            var listUri = UriComponentsBuilder.fromUriString(GMAIL_API + "/messages")
                 .queryParam("q", search).queryParam("maxResults", maxResults)
-                .build().encode().toUriString();
-            JsonNode listResponse = restClient.get().uri(encodedListUri)
+                .build().encode().toUri();
+            JsonNode listResponse = restClient.get().uri(listUri)
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .retrieve().body(JsonNode.class);
             List<GmailMessage> messages = new ArrayList<>();
@@ -67,10 +67,11 @@ public class GoogleGmailApiGateway implements GmailGateway {
     private GmailMessage readMetadata(String id, String accessToken, GmailQuery query) {
         // METADATA format omits the snippet. FULL plus a fields mask returns only headers and snippet,
         // without downloading message body parts or attachment metadata.
-        JsonNode message = restClient.get().uri(uri -> uri.path(GMAIL_API + "/messages/{id}")
+        var metadataUri = UriComponentsBuilder.fromUriString(GMAIL_API + "/messages/{id}")
                 .queryParam("format", "full")
                 .queryParam("fields", "id,threadId,internalDate,snippet,payload(headers(name,value))")
-                .build(id))
+                .encode().buildAndExpand(id).toUri();
+        JsonNode message = restClient.get().uri(metadataUri)
             .headers(headers -> headers.setBearerAuth(accessToken))
             .retrieve().body(JsonNode.class);
         if (message == null) return null;

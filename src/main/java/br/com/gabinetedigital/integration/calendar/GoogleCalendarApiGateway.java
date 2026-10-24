@@ -18,6 +18,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 
 /** Reads authorized Google Calendar events and creates only approved events. Update/delete are not exposed. */
@@ -108,17 +109,17 @@ public class GoogleCalendarApiGateway implements CalendarGateway {
         List<CalendarEvent> events = new ArrayList<>();
         String pageToken = null;
         do {
-            final String currentPageToken = pageToken;
-            JsonNode response = restClient.get().uri(uri -> {
-                    var builder = uri.path(CALENDAR_API + "/{calendarId}/events")
-                        .queryParam("timeMin", query.startsAtInclusive().toString())
-                        .queryParam("timeMax", query.endsAtExclusive().toString())
-                        .queryParam("singleEvents", "true")
-                        .queryParam("orderBy", "startTime")
-                        .queryParam("maxResults", PAGE_SIZE);
-                    if (currentPageToken != null) builder.queryParam("pageToken", currentPageToken);
-                    return builder.build(calendarId);
-                })
+            var builder = UriComponentsBuilder.fromUriString(CALENDAR_API + "/{calendarId}/events")
+                .queryParam("timeMin", query.startsAtInclusive().toString())
+                .queryParam("timeMax", query.endsAtExclusive().toString())
+                .queryParam("singleEvents", "true")
+                .queryParam("orderBy", "startTime")
+                .queryParam("maxResults", PAGE_SIZE);
+            if (pageToken != null) builder.queryParam("pageToken", "{pageToken}");
+            Map<String, Object> variables = new LinkedHashMap<>();
+            variables.put("calendarId", calendarId);
+            if (pageToken != null) variables.put("pageToken", pageToken);
+            JsonNode response = restClient.get().uri(builder.encode().buildAndExpand(variables).toUri())
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .retrieve().body(JsonNode.class);
             if (response == null || !response.path("items").isArray()) break;

@@ -136,10 +136,13 @@ public class GoogleFinanceSpreadsheetGateway {
             throw new IllegalStateException("A planilha atingiu o limite operacional de abas.");
 
         int newSheetId = nextSheetId(existingSheets);
-        List<Map<String, Object>> requests = List.of(
+        List<Map<String, Object>> requests = new ArrayList<>(List.of(
             addSheetRequest(safeTitle, existingSheets.size(), newSheetId, rowCount, columnCount),
             updateCellsRequest(newSheetId, rowCount, columnCount, values),
-            headerStyleRequest(newSheetId, headers.size()));
+            headerStyleRequest(newSheetId, headers.size())));
+        requests.addAll(layoutRequests(newSheetId, new RangeAddress(0, 0, Math.max(2, rowCount), columnCount,
+            (long)Math.max(2, rowCount) * columnCount), "TABLE"));
+        requests.addAll(typedDateFormats(newSheetId, cells));
         batchUpdate(spreadsheetId, token, requests);
         return new SpreadsheetTab(safeTitle, spreadsheetUrl(), formulaCount);
     }
@@ -151,7 +154,7 @@ public class GoogleFinanceSpreadsheetGateway {
             throw new IllegalStateException("A planilha financeira ainda não foi criada.");
         List<String> titles = sheetProperties(getSpreadsheet(current.spreadsheetId(), oauth.accessToken(SCOPE)))
             .stream().map(sheet -> sheet.path("title").asString("")).filter(title -> !title.isBlank()).toList();
-        return new SpreadsheetReadResult(current.spreadsheetUrl(), null, null, titles, List.of(), false);
+        return new SpreadsheetReadResult(current.spreadsheetUrl(), null, null, titles, List.of(), false, null, null, List.of());
     }
 
     /** Reads a small, explicitly named range from a tab in the app-owned finance workbook. */
@@ -162,21 +165,112 @@ public class GoogleFinanceSpreadsheetGateway {
             throw new IllegalArgumentException("A consulta está limitada a 200 células por vez.");
         FinanceSpreadsheetConfigService.Config current = readyConfig();
         requireExistingTab(current.spreadsheetId(), safeTab);
-        List<List<Object>> values = read(current.spreadsheetId(), quote(safeTab) + "!" + range.strip());
+        URI uri = UriComponentsBuilder.fromUriString(API + "/{id}")
+            .queryParam("ranges", quote(safeTab) + "!" + range.strip())
+            .queryParam("fields", "properties(locale,timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue,formattedValue,effectiveFormat(numberFormat)))))")
+            .encode(StandardCharsets.UTF_8).buildAndExpand(Map.of("id", current.spreadsheetId())).toUri();
+        JsonNode response;
+        try {
+            response = rest.get().uri(uri).headers(headers -> headers.setBearerAuth(oauth.accessToken(SCOPE)))
+                .retrieve().body(JsonNode.class);
+        } catch (RestClientResponseException failure) {
+            throw handleApiFailure(failure, "Falha ao consultar fórmulas e resultados da planilha financeira.");
+        }
+        if (response == null || !response.path("sheets").isArray() || response.path("sheets").isEmpty())
+            throw new IllegalStateException("A consulta não retornou os dados da aba solicitada.");
+        List<List<Object>> values = new ArrayList<>();
+        for (int row = parsed.startRow(); row < parsed.endRow(); row++) {
+            List<Object> cells = new ArrayList<>();
+            for (int col = parsed.startColumn(); col < parsed.endColumn(); col++) cells.add("");
+            values.add(cells);
+        }
+        List<SpreadsheetCellDiagnostic> diagnostics = new ArrayList<>();
         boolean truncated = false;
-        List<List<Object>> boundedValues = new ArrayList<>();
-        for (List<Object> row : values) {
-            List<Object> boundedRow = new ArrayList<>();
-            for (Object value : row) {
-                if (value instanceof String text && text.length() > 120) {
-                    boundedRow.add(text.substring(0, 119) + "…");
-                    truncated = true;
-                } else boundedRow.add(value);
+        for (JsonNode sheet : response.path("sheets")) {
+            if (!safeTab.equals(sheet.path("properties").path("title").asString(""))) continue;
+            for (JsonNode grid : sheet.path("data")) {
+                int row = grid.path("startRow").asInt(0);
+                int startColumn = grid.path("startColumn").asInt(0);
+                for (JsonNode rowData : grid.path("rowData")) {
+                    int col = startColumn;
+                    for (JsonNode cell : rowData.path("values")) {
+                        if (row >= parsed.startRow() && row < parsed.endRow()
+                            && col >= parsed.startColumn() && col < parsed.endColumn()) {
+                            JsonNode entered = cell.path("userEnteredValue");
+                            JsonNode effective = cell.path("effectiveValue");
+                            String formula = entered.path("formulaValue").asString(null);
+                            String displayed = cell.path("formattedValue").asString("");
+                            String errorType = effective.path("errorValue").path("type").asString(null);
+                            String errorMessage = effective.path("errorValue").path("message").asString(null);
+                            Object calculated = effective.has("numberValue") ? effective.path("numberValue").numberValue()
+                                : effective.has("boolValue") ? effective.path("boolValue").asBoolean()
+                                : boundedCellText(effective.path("stringValue").asString(""), 500);
+                            boolean cellTruncated = displayed.length() > 500
+                                || (formula != null && formula.length() > 2000)
+                                || (errorMessage != null && errorMessage.length() > 1000)
+                                || effective.path("stringValue").asString("").length() > 500;
+                            truncated |= cellTruncated;
+                            values.get(row - parsed.startRow()).set(col - parsed.startColumn(), boundedCellText(displayed, 500));
+                            if (!entered.isMissingNode() || !effective.isMissingNode() || !displayed.isEmpty())
+                                diagnostics.add(new SpreadsheetCellDiagnostic(column(col + 1) + (row + 1),
+                                    boundedCellText(formula, 2000), calculated, boundedCellText(displayed, 500),
+                                    errorType, boundedCellText(errorMessage, 1000), cellTruncated,
+                                    cell.path("effectiveFormat").path("numberFormat").path("type").asString(null),
+                                    boundedCellText(cell.path("effectiveFormat").path("numberFormat").path("pattern").asString(null), 200)));
+                        }
+                        col++;
+                    }
+                    row++;
+                }
             }
-            boundedValues.add(List.copyOf(boundedRow));
         }
         return new SpreadsheetReadResult(current.spreadsheetUrl(), safeTab, range.strip(), List.of(),
-            List.copyOf(boundedValues), truncated);
+            values.stream().map(List::copyOf).toList(), truncated,
+            response.path("properties").path("locale").asString(null),
+            response.path("properties").path("timeZone").asString(null), List.copyOf(diagnostics));
+    }
+
+    private String verifyWrittenFormulas(String id, String tab, List<SpreadsheetCell> cells) {
+        List<SpreadsheetCell> formulas = cells.stream().filter(cell -> cell.formula() != null).toList();
+        if (formulas.isEmpty()) return "";
+        try {
+            var builder = UriComponentsBuilder.fromUriString(API + "/{id}");
+            for (SpreadsheetCell cell : formulas) builder.queryParam("ranges", quote(tab) + "!" + cell.cell());
+            URI uri = builder.queryParam("fields", "sheets(data(startRow,startColumn,rowData(values(userEnteredValue,effectiveValue))))")
+                .encode(StandardCharsets.UTF_8).buildAndExpand(Map.of("id", id)).toUri();
+            JsonNode result = rest.get().uri(uri).headers(headers -> headers.setBearerAuth(oauth.accessToken(SCOPE)))
+                .retrieve().body(JsonNode.class);
+            if (result == null) return " A gravação foi aplicada, mas não consegui conferir o cálculo das fórmulas.";
+            List<String> errors = new ArrayList<>();
+            int checked = 0;
+            for (JsonNode sheet : result.path("sheets")) for (JsonNode grid : sheet.path("data")) {
+                int row = grid.path("startRow").asInt(0);
+                for (JsonNode rowData : grid.path("rowData")) {
+                    int col = grid.path("startColumn").asInt(0);
+                    for (JsonNode cell : rowData.path("values")) {
+                        if (cell.path("userEnteredValue").has("formulaValue")) {
+                            if (!cell.path("effectiveValue").isMissingNode()) checked++;
+                            JsonNode error = cell.path("effectiveValue").path("errorValue");
+                            if (!error.isMissingNode()) errors.add(column(col + 1) + (row + 1) + " ("
+                                + error.path("type").asString("ERROR") + ")");
+                        }
+                        col++;
+                    }
+                    row++;
+                }
+            }
+            if (!errors.isEmpty()) return " A conferência encontrou erros em " + String.join(", ", errors)
+                + ". Peça para analisar novamente essas células.";
+            if (checked != formulas.size()) return " A gravação foi aplicada; o resultado das fórmulas ainda precisa ser conferido.";
+            return " As fórmulas gravadas foram conferidas e não apresentam erros nesta consulta.";
+        } catch (RuntimeException failure) {
+            // The write already succeeded. A failed verification must never report it as an unapplied edit.
+            return " A gravação foi aplicada, mas a conferência do cálculo ficou indisponível. Consulte as células novamente.";
+        }
+    }
+
+    private static String boundedCellText(String value, int limit) {
+        return value == null || value.length() <= limit ? value : value.substring(0, limit - 1) + "…";
     }
 
     /** Performs local validation before an edit is presented for approval. */
@@ -275,8 +369,10 @@ public class GoogleFinanceSpreadsheetGateway {
                 List<Map<String, Object>> requests = new ArrayList<>();
                 values.forEach((address, value) -> requests.add(cellUpdateRequest(sheetId,
                     address.row(), address.column(), value)));
+                requests.addAll(typedDateFormats(sheetId, edit.cells()));
                 batchUpdate(spreadsheetId, token, requests);
-                return values.size() + " célula(s) atualizada(s) na aba “" + tab + "”.";
+                return values.size() + " célula(s) atualizada(s) na aba “" + tab + "”."
+                    + verifyWrittenFormulas(spreadsheetId, tab, edit.cells());
             }
             case "clear_range" -> {
                 String tab = validateExistingTab(edit.tab());
@@ -315,13 +411,7 @@ public class GoogleFinanceSpreadsheetGateway {
                 Integer sheetId = findSheetId(sheets, tab);
                 if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
                 ensureGridSize(spreadsheetId, token, sheetId, parsed.endRow(), parsed.endColumn(), sheets);
-                Map<String, Object> format = formatFor(edit.format());
-                batchUpdate(spreadsheetId, token, List.of(Map.of("repeatCell", Map.of(
-                    "range", Map.of("sheetId", sheetId, "startRowIndex", parsed.startRow(),
-                        "endRowIndex", parsed.endRow(), "startColumnIndex", parsed.startColumn(),
-                        "endColumnIndex", parsed.endColumn()),
-                    "cell", Map.of("userEnteredFormat", format),
-                    "fields", "userEnteredFormat(" + String.join(",", format.keySet()) + ")"))));
+                batchUpdate(spreadsheetId, token, layoutRequests(sheetId, parsed, edit.format()));
                 return "Formatação aplicada ao intervalo " + edit.range().strip() + " da aba “" + tab + "”.";
             }
             default -> throw new IllegalArgumentException("Operação de planilha não reconhecida.");
@@ -331,7 +421,11 @@ public class GoogleFinanceSpreadsheetGateway {
     public record SpreadsheetCell(String cell, String value, String formula, String valueType) {}
     public record SpreadsheetTab(String title, String url, int formulaCount) {}
     public record SpreadsheetReadResult(String url, String tab, String range, List<String> tabs,
-                                        List<List<Object>> values, boolean truncated) {}
+                                        List<List<Object>> values, boolean truncated, String locale, String timeZone,
+                                        List<SpreadsheetCellDiagnostic> cells) {}
+    public record SpreadsheetCellDiagnostic(String cell, String formula, Object calculatedValue,
+                                            String formattedValue, String errorType, String errorMessage,
+                                            boolean truncated, String numberFormatType, String numberFormatPattern) {}
     public record SpreadsheetEdit(String operation, String tab, String title, String range,
                                   List<String> headers, List<SpreadsheetCell> cells, String format) {}
 
@@ -599,12 +693,71 @@ public class GoogleFinanceSpreadsheetGateway {
             "fields", "gridProperties.rowCount,gridProperties.columnCount"))));
     }
 
+    private static Map<String, Object> gridRange(int sheetId, RangeAddress range) {
+        return Map.of("sheetId", sheetId, "startRowIndex", range.startRow(), "endRowIndex", range.endRow(),
+            "startColumnIndex", range.startColumn(), "endColumnIndex", range.endColumn());
+    }
+
+    private static Map<String, Object> repeatFormat(int sheetId, RangeAddress range, Map<String, Object> format) {
+        return Map.of("repeatCell", Map.of("range", gridRange(sheetId, range),
+            "cell", Map.of("userEnteredFormat", format),
+            "fields", format.entrySet().stream().flatMap(entry -> {
+                if ("textFormat".equals(entry.getKey()) && entry.getValue() instanceof Map<?, ?> text)
+                    return text.keySet().stream().map(key -> "userEnteredFormat.textFormat." + key);
+                return java.util.stream.Stream.of("userEnteredFormat." + entry.getKey());
+            }).collect(java.util.stream.Collectors.joining(","))));
+    }
+
+    private static List<Map<String, Object>> typedDateFormats(int sheetId, List<SpreadsheetCell> cells) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (SpreadsheetCell cell : cells) if ("DATE".equalsIgnoreCase(cell.valueType())) {
+            CellAddress address = parseCellAddress(cell.cell());
+            result.add(repeatFormat(sheetId, new RangeAddress(address.row(), address.column(), address.row() + 1,
+                address.column() + 1, 1), formatFor("DATE")));
+        }
+        return result;
+    }
+
+    private static List<Map<String, Object>> layoutRequests(int sheetId, RangeAddress range, String requestedFormat) {
+        String name = requestedFormat.strip().toUpperCase(Locale.ROOT);
+        List<Map<String, Object>> requests = new ArrayList<>();
+        if (!"AUTO_FIT".equals(name)) requests.add(repeatFormat(sheetId, range, formatFor(name)));
+        if (Set.of("TABLE", "REPORT").contains(name)) {
+            requests.add(repeatFormat(sheetId, range, Map.of("backgroundColor", Map.of("red", 0.96, "green", 0.97, "blue", 0.99))));
+            requests.add(repeatFormat(sheetId, new RangeAddress(range.startRow(), range.startColumn(),
+                range.startRow() + 1, range.endColumn(), range.endColumn() - range.startColumn()), formatFor("HEADER")));
+            Map<String, Object> border = Map.of("style", "SOLID", "color", Map.of("red", 0.85, "green", 0.89, "blue", 0.93));
+            requests.add(Map.of("updateBorders", Map.of("range", gridRange(sheetId, range), "bottom", border,
+                "top", border, "left", border, "right", border, "innerHorizontal", border, "innerVertical", border)));
+            for (int col = range.startColumn(); col < range.endColumn(); col++)
+                requests.add(Map.of("updateDimensionProperties", Map.of("range", Map.of("sheetId", sheetId,
+                    "dimension", "COLUMNS", "startIndex", col, "endIndex", col + 1),
+                    "properties", Map.of("pixelSize", "REPORT".equals(name) && col == range.startColumn() ? 290 : 180),
+                    "fields", "pixelSize")));
+            if ("REPORT".equals(name) && range.endColumn() > range.startColumn() + 1 && range.endRow() > range.startRow() + 1)
+                requests.add(repeatFormat(sheetId, new RangeAddress(range.startRow() + 1, range.startColumn() + 1,
+                    range.endRow(), range.endColumn(), (long)(range.endRow() - range.startRow() - 1) * (range.endColumn() - range.startColumn() - 1)),
+                    Map.of("horizontalAlignment", "RIGHT")));
+        }
+        if ("AUTO_FIT".equals(name)) requests.add(Map.of("autoResizeDimensions", Map.of("dimensions", Map.of(
+            "sheetId", sheetId, "dimension", "COLUMNS", "startIndex", range.startColumn(), "endIndex", range.endColumn()))));
+        if (Set.of("TABLE", "REPORT", "AUTO_FIT", "WRAP", "HEADER").contains(name))
+            requests.add(Map.of("autoResizeDimensions", Map.of("dimensions", Map.of("sheetId", sheetId,
+                "dimension", "ROWS", "startIndex", range.startRow(), "endIndex", range.endRow()))));
+        return requests;
+    }
+
     private static Map<String, Object> formatFor(String format) {
         if (format == null) throw new IllegalArgumentException("Informe a formatação desejada.");
         return switch (format.strip().toUpperCase(Locale.ROOT)) {
             case "HEADER" -> Map.of("backgroundColor", Map.of("red", 0.09, "green", 0.20, "blue", 0.36),
-                "textFormat", Map.of("foregroundColor", Map.of("red", 1.0, "green", 1.0, "blue", 1.0), "bold", true),
-                "verticalAlignment", "MIDDLE");
+                "textFormat", Map.of("foregroundColor", Map.of("red", 1.0, "green", 1.0, "blue", 1.0), "bold", true, "fontFamily", "Arial", "fontSize", 12),
+                "wrapStrategy", "WRAP", "verticalAlignment", "MIDDLE");
+            case "WRAP" -> Map.of("wrapStrategy", "WRAP");
+            case "TABLE", "REPORT", "AUTO_FIT" -> Map.of("textFormat", Map.of("fontFamily", "Arial", "fontSize", 12),
+                "wrapStrategy", "WRAP", "verticalAlignment", "MIDDLE");
+            case "INTEGER" -> Map.of("numberFormat", Map.of("type", "NUMBER", "pattern", "0"));
+            case "PERCENT" -> Map.of("numberFormat", Map.of("type", "PERCENT", "pattern", "0.00%"));
             case "BOLD" -> Map.of("textFormat", Map.of("bold", true));
             case "CURRENCY_BRL" -> Map.of("numberFormat", Map.of("type", "CURRENCY", "pattern", "R$ #,##0.00"));
             case "DATE" -> Map.of("numberFormat", Map.of("type", "DATE", "pattern", "dd/MM/yyyy"));
@@ -805,10 +958,24 @@ public class GoogleFinanceSpreadsheetGateway {
     }
 
     private static void validateLocalFormula(String formula) {
-        if (formula == null || !formula.startsWith("=") || formula.length() > 500
-            || formula.contains("!") || formula.contains("[") || formula.contains("]"))
+        if (formula == null || !formula.startsWith("=") || formula.length() > 500)
             throw new IllegalArgumentException("Use uma fórmula local de até 500 caracteres, sem referências a outras abas ou arquivos.");
-        Matcher matcher = FORMULA_FUNCTION.matcher(formula);
+        // QUERY text and labels are string literals, not formula functions or references.
+        StringBuilder expression = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < formula.length(); i++) {
+            char ch = formula.charAt(i);
+            if (ch == '"') {
+                if (quoted && i + 1 < formula.length() && formula.charAt(i + 1) == '"') { i++; continue; }
+                quoted = !quoted;
+                expression.append(' ');
+            } else expression.append(quoted ? ' ' : ch);
+        }
+        if (quoted) throw new IllegalArgumentException("A fórmula contém um texto com aspas não fechadas.");
+        String code = Normalizer.normalize(expression.toString(), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        if (code.contains("!") || code.contains("[") || code.contains("]"))
+            throw new IllegalArgumentException("Use fórmulas locais, sem referências a outras abas ou arquivos.");
+        Matcher matcher = FORMULA_FUNCTION.matcher(code);
         while (matcher.find()) {
             String function = Normalizer.normalize(matcher.group(1).toUpperCase(Locale.ROOT), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "");

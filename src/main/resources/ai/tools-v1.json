@@ -318,7 +318,7 @@
   {
     "type": "function",
     "name": "readFinancialSpreadsheet",
-    "description": "Consulta a planilha financeira criada pelo Gabinete Digital. Use list_tabs para descobrir nomes de abas e read_range para ler um intervalo pequeno usando o nome exato da aba e notação A1. Não invente nomes nem diga que consultou se a ferramenta falhar.",
+    "description": "Consulta a planilha financeira criada pelo Gabinete Digital. Use list_tabs para descobrir nomes de abas e read_range para ler um intervalo pequeno usando o nome exato da aba e notação A1. A leitura retorna locale, timeZone e cells com endereço, fórmula original, valor calculado, valor exibido e tipo/mensagem de erro. Use esses dados para diagnosticar fórmulas e propor correções, sem pedir ao usuário que copie fórmulas acessíveis. Não invente nomes nem diga que consultou se a ferramenta falhar.",
     "strict": true,
     "parameters": {
       "type": "object",
@@ -360,7 +360,7 @@
           },
           "description": "Células iniciais em create_tab ou células a atualizar em write_cells; array vazio nas demais operações"
         },
-        "format": { "type": ["string", "null"], "enum": ["HEADER", "BOLD", "CURRENCY_BRL", "DATE", "NUMBER", null], "description": "Formato em format_range; null nas demais operações" }
+        "format": { "type": ["string", "null"], "enum": ["HEADER", "BOLD", "CURRENCY_BRL", "DATE", "NUMBER", "INTEGER", "PERCENT", "TABLE", "REPORT", "AUTO_FIT", "WRAP", null], "description": "Formato em format_range: TABLE cria tabela com cabeçalho, bordas e largura legível; REPORT destaca resumo com rótulos largos e valores alinhados; AUTO_FIT ajusta largura das colunas e altura das linhas; WRAP quebra texto; formatos numéricos não mudam o conteúdo. null nas demais operações" }
       },
       "required": ["operation", "tab", "title", "range", "headers", "cells", "format"],
       "additionalProperties": false

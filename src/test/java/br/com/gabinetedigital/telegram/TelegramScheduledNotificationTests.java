@@ -39,6 +39,7 @@ class TelegramScheduledNotificationTests {
     @Autowired ObjectMapper mapper;
     @Autowired TelegramProperties telegram;
     @Autowired TelegramSummaryFormatter formatter;
+    @Autowired br.com.gabinetedigital.integration.calendar.CalendarGateway calendar;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
 
     @BeforeEach void clean() {
@@ -62,7 +63,7 @@ class TelegramScheduledNotificationTests {
         assertThat(sent.status()).isEqualTo(DeliveryStatus.SENT);
         assertThat(notifications.enqueueDue(now.plusSeconds(10))).isZero();
         var recreatedService = new TelegramScheduledNotificationService(jdbc, deliveries, telegram, mapper,
-            formatter, Duration.ofHours(1), Duration.ofHours(6));
+            formatter, calendar, Duration.ofHours(1), Duration.ofHours(6), Duration.ofMinutes(3), ZONE.getId());
         Integer replayCount = new org.springframework.transaction.support.TransactionTemplate(transactions)
             .execute(status -> recreatedService.enqueueDue(now.plusSeconds(10)));
         assertThat(replayCount).isZero();

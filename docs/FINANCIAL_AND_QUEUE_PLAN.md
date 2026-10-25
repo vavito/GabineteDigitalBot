@@ -84,3 +84,16 @@ O pedido atual confirma o resumo diário às 07h. Outros relatórios recorrentes
 - Implantar e validar a retenção aprovada de sete dias para trechos de e-mail e conteúdo derivado; definir retenção de dados financeiros/conversas e confirmar a transparência do uso Google antes de ligar rotinas automáticas que incluam esses dados. Backups podem reter cópias por até 30 dias.
 
 Drive e Projuris continuam fora deste primeiro escopo financeiro.
+
+
+## Diagnóstico de fórmulas e apresentação (25/10/2026)
+
+`readFinancialSpreadsheet/read_range` consulta a grade da Sheets API, limitada a 200 células, e retorna localidade/fuso, valores exibidos e diagnósticos por endereço A1: fórmula original, valor calculado, tipo/mensagem de erro e formato numérico. Strings longas recebem sinalização de truncamento; uma fórmula truncada não deve ser reconstruída pelo modelo. Fórmulas são limitadas a 2.000 caracteres na leitura, valores a 500 e mensagens de erro a 1.000. O acesso continua limitado à planilha do próprio app, com o escopo `drive.file` existente.
+
+O agente usa a localidade e fórmulas válidas vizinhas para diagnosticar sintaxe, sem substituir vírgulas do SQL de `QUERY`. O validador ignora literais entre aspas ao verificar funções, mas continua bloqueando funções externas e referências a outras abas/arquivos. Uma edição de fórmulas aprovada é conferida após a gravação; erros ou indisponibilidade da conferência são informados sem fingir que a escrita não ocorreu. Os dados existentes não são corrigidos automaticamente pelo deploy: o cliente solicita e aprova no Telegram.
+
+Novas abas recebem fonte legível, quebra de texto, cabeçalho, bordas e largura de colunas. Gravações tipadas DATE também recebem `dd/MM/yyyy`, evitando exibir números seriais. `format_range` oferece TABLE (bloco tabular com cabeçalho), REPORT (rótulo largo e valores alinhados), AUTO_FIT (largura e altura automáticas), WRAP, INTEGER e PERCENT, além dos formatos anteriores. A aplicação não presume que contagens sejam dinheiro: o agente escolhe DATE/CURRENCY_BRL/INTEGER/PERCENT conforme os rótulos. Ajustes de largura afetam as colunas inteiras, e de altura as linhas inteiras. Cada operação mantém a aprovação existente; uma mensagem admite uma proposta de escrita.
+
+Referências: [leitura de grade](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/get), [dados e erros de células](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells), [formatação e dimensões](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request).
+
+Validação: nove testes HTTP simulados cobrem leitura de fórmulas/erros/localidade, coordenadas esparsas, truncamento, limites de leitura, QUERY com rótulos, bloqueios de referências externas, formatação sem escrita de conteúdo, datas e conferência após gravação. Os testes de integração existentes de assistente/aprovação/notificações não inicializam no H2 por incompatibilidade anterior da migração V15 (índice parcial PostgreSQL); não são considerados aprovados. O construtor desatualizado de um teste de notificações foi alinhado à assinatura atual para permitir a compilação dos testes. Nenhuma migração de produção foi alterada nesta entrega.

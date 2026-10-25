@@ -144,7 +144,7 @@ public class GoogleFinanceSpreadsheetGateway {
             (long)Math.max(2, rowCount) * columnCount), "TABLE"));
         requests.addAll(typedDateFormats(newSheetId, cells));
         batchUpdate(spreadsheetId, token, requests);
-        return new SpreadsheetTab(safeTitle, spreadsheetUrl(), formulaCount);
+        return new SpreadsheetTab(safeTitle, spreadsheetUrl(), formulaCount, verifyWrittenFormulas(spreadsheetId, safeTitle, cells));
     }
 
     /** Lists only tabs in the app-owned finance workbook. */
@@ -333,7 +333,7 @@ public class GoogleFinanceSpreadsheetGateway {
             case "create_tab" -> {
                 SpreadsheetTab created = createSpreadsheetTab(edit.title(), edit.headers(), edit.cells());
                 return "Aba “" + created.title() + "” criada" + (created.formulaCount() == 0 ? "." : " com "
-                    + created.formulaCount() + " fórmula(s).");
+                    + created.formulaCount() + " fórmula(s).") + created.formulaVerification();
             }
             case "write_cells" -> {
                 String tab = validateExistingTab(edit.tab());
@@ -419,7 +419,7 @@ public class GoogleFinanceSpreadsheetGateway {
     }
 
     public record SpreadsheetCell(String cell, String value, String formula, String valueType) {}
-    public record SpreadsheetTab(String title, String url, int formulaCount) {}
+    public record SpreadsheetTab(String title, String url, int formulaCount, String formulaVerification) {}
     public record SpreadsheetReadResult(String url, String tab, String range, List<String> tabs,
                                         List<List<Object>> values, boolean truncated, String locale, String timeZone,
                                         List<SpreadsheetCellDiagnostic> cells) {}

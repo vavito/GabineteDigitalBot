@@ -160,4 +160,20 @@ class GoogleFinanceSpreadsheetGatewayTests {
         server.verify();
     }
 
+    @Test
+    void creationIncludesLegibleLayoutAndChecksItsFormulas() {
+        metadata();
+        server.expect(anything()).andExpect(request -> {
+            String body=((org.springframework.mock.http.client.MockClientHttpRequest)request).getBodyAsString();
+            assertThat(body).contains("addSheet", "updateBorders", "pixelSize", "fontSize", "formulaValue");
+        }).andRespond(withSuccess("{}",MediaType.APPLICATION_JSON));
+        server.expect(anything()).andRespond(withSuccess("""
+            {"sheets":[{"data":[{"startRow":6,"startColumn":9,"rowData":[{"values":[{
+             "userEnteredValue":{"formulaValue":"=SUM(F2:F)"},"effectiveValue":{"numberValue":550}}]}]}]}]}
+            """,MediaType.APPLICATION_JSON));
+        var created=gateway.createSpreadsheetTab("Nova aba",List.of("Descrição","Valor"),List.of(formula("=SUM(F2:F)")));
+        assertThat(created.formulaVerification()).contains("conferidas", "não apresentam erros");
+        server.verify();
+    }
+
 }

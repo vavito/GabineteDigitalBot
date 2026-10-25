@@ -7,25 +7,25 @@ OpenAI foi escolhida como primeiro provedor. A aplicação usa a Responses API p
 - `AI_PROVIDER=simulated`: padrão. Sem rede ou créditos de IA; usa comandos determinísticos, não interpretação de linguagem natural. As ferramentas executam operações reais no banco configurado, por isso use dados de desenvolvimento.
 - `AI_PROVIDER=openai`: chamadas reais e cobradas. Exige `OPENAI_API_KEY`, disponível apenas no ambiente do processo. Não há fallback silencioso para simulação. A inicialização falha se a chave não estiver configurada.
 
-Modelo padrão: `gpt-6-luna`. Esforço padrão: `xhigh` (extra alto), por escolha do usuário. O Luna suporta esse nível; a disponibilidade do modelo na conta ainda precisa ser validada. Maior esforço pode elevar tempo de resposta e consumo.
+Modelo padrão: `gpt-6.1-sol`. Esforço padrão: `low` (leve), por escolha do usuário em 25/10/2026. Essa configuração também é usada na análise de imagens e PDFs. A transcrição de áudio mantém seu modelo específico.
 
 ## Configuração
 
-O Spring carrega `.env` da pasta de execucao usando importacao opcional como Java Properties; use valores sem aspas. `.env.example` e a referencia versionada. A chave real fica apenas no `.env` local e nao deve ser compartilhada nem registrada em logs. Sem `.env`, o provedor continua simulado por padrao. Variaveis do terminal ou IDE prevalecem sobre o arquivo.
+O Spring carrega `.env` da pasta de execucao usando importacao opcional como Java Properties; use valores sem aspas. `.env.example` e a referencia versionada. A chave real fica apenas no `.env` local e nao deve ser compartilhada nem registrada em logs. Sem `.env`, o provedor continua simulado por padrao. Variaveis do terminal ou IDE prevalecem sobre o arquivo. No Render, modelo, esforço e tarifas são configurados diretamente no serviço; o Blueprint omite essas chaves e preserva os valores existentes.
 
 | Variável | Padrão | Função |
 | --- | --- | --- |
 | `AI_PROVIDER` | `simulated` | Escolha explícita do adaptador |
-| `OPENAI_MODEL` | `gpt-6-luna` | Modelo enviado à API |
-| `OPENAI_REASONING_EFFORT` | `xhigh` | Esforço extra alto solicitado pelo usuário |
+| `OPENAI_MODEL` | `gpt-6.1-sol` | Modelo enviado à API |
+| `OPENAI_REASONING_EFFORT` | `low` | Esforço leve solicitado pelo usuário |
 | `OPENAI_API_KEY` | Vazio | Credencial obrigatória no modo real |
 | `AI_MAX_CALLS` | `4` | Máximo de chamadas por pedido |
 | `AI_MAX_OUTPUT_TOKENS` | `32768` | Teto de saída por chamada, incluindo raciocínio; não é consumo obrigatório |
 | `AI_MAX_TOTAL_TOKENS` | `120000` | Teto de tokens conhecidos por pedido; também limita a saída da próxima chamada |
 | `AI_TIMEOUT_SECONDS` | `120` | Timeout de conexão e de cada requisição HTTP |
 | `AI_MONTHLY_BUDGET_USD` | `0.00` | Teto mensal local em USD; zero deixa o bloqueio desativado |
-| `AI_INPUT_USD_PER_MILLION_TOKENS` | `0.10` | Tarifa padrão de entrada usada no custo estimado |
-| `AI_OUTPUT_USD_PER_MILLION_TOKENS` | `0.50` | Tarifa padrão de saída usada no custo estimado |
+| `AI_INPUT_USD_PER_MILLION_TOKENS` | `2.00` | Tarifa padrão de entrada usada no custo estimado |
+| `AI_OUTPUT_USD_PER_MILLION_TOKENS` | `10.00` | Tarifa padrão de saída usada no custo estimado |
 | `AUDIO_TRANSCRIPTION_ENABLED` | `false` | Ativa transcrição e interpretação de áudio no fluxo Telegram |
 | `OPENAI_TRANSCRIPTION_MODEL` | `gpt-transcribe` | Modelo para transcrição de arquivos de áudio |
 | `OPENAI_TRANSCRIPTION_TIMEOUT_SECONDS` | `120` | Timeout da chamada de transcrição |
@@ -37,7 +37,7 @@ O limite total de tokens agora também restringe o `max_output_tokens` da próxi
 
 O modelo registra uma linha por chamada em `llm_call_metrics`, com provedor, modelo, esforço, tokens informados pela API, duração e custo estimado. O endpoint local `GET /api/assistant/usage` mostra o acumulado do mês UTC, o valor reservado e até 50 chamadas recentes, sem texto do usuário nem argumentos das ferramentas. A resposta de cada mensagem também inclui `estimatedCostUsd` e `durationMs`.
 
-Para `gpt-6-luna`, os valores padrão são US$ 0,10 por milhão de tokens de entrada e US$ 0,50 por milhão de tokens de saída. O custo é calculado com base em tokens concluídos, cobrando entrada pela tarifa sem cache como estimativa conservadora; tokens de raciocínio já estão incluídos na saída. A tarifa vigente deve ser conferida na [página oficial do modelo GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) e atualizada no `.env` se o modelo ou a modalidade de processamento mudar.
+Para `gpt-6.1-sol`, os valores padrão são US$ 2,00 por milhão de tokens de entrada e US$ 10,00 por milhão de tokens de saída. O custo é calculado com base em tokens concluídos, cobrando entrada pela tarifa sem cache como estimativa conservadora; tokens de raciocínio já estão incluídos na saída. A tarifa vigente deve ser conferida na [página oficial do modelo GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) e atualizada no `.env` se o modelo ou a modalidade de processamento mudar.
 
 Quando `AUDIO_TRANSCRIPTION_ENABLED=true`, áudios no Telegram usam a mesma `OPENAI_API_KEY` e o endpoint oficial de transcrição com `gpt-transcribe`; a chamada seguinte ao assistente usa o modelo e o esforço configurados em `OPENAI_MODEL` e `OPENAI_REASONING_EFFORT`, mesmo que o fluxo de texto continue simulado. A tabela oficial lista `gpt-transcribe` a US$ 0,0045 por minuto de áudio. Essa cobrança por duração ainda não aparece no relatório de custo por tokens; inclua-a no acompanhamento e confira a [página oficial de preços](https://developers.openai.com/api/docs/pricing) antes de ativar. Um teste real no Telegram confirmou transcrição e resposta; a flag voltou a ficar desligada no Render.
 

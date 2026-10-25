@@ -97,8 +97,8 @@ app:
     tool-context-max-characters: ${CONVERSATION_TOOL_CONTEXT_MAX_CHARACTERS:6000}
   ai:
     provider: ${AI_PROVIDER:simulated}
-    model: ${OPENAI_MODEL:gpt-6-luna}
-    effort: ${OPENAI_REASONING_EFFORT:xhigh}
+    model: ${OPENAI_MODEL:gpt-6.1-sol}
+    effort: ${OPENAI_REASONING_EFFORT:low}
     api-key: ${OPENAI_API_KEY:}
     max-calls: ${AI_MAX_CALLS:4}
     max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:32768}
@@ -106,5 +106,5 @@ app:
     timeout-seconds: ${AI_TIMEOUT_SECONDS:120}
     cost:
       monthly-budget-usd: ${AI_MONTHLY_BUDGET_USD:0.00}
-      input-usd-per-million-tokens: ${AI_INPUT_USD_PER_MILLION_TOKENS:0.10}
-      output-usd-per-million-tokens: ${AI_OUTPUT_USD_PER_MILLION_TOKENS:0.50}
+      input-usd-per-million-tokens: ${AI_INPUT_USD_PER_MILLION_TOKENS:2.00}
+      output-usd-per-million-tokens: ${AI_OUTPUT_USD_PER_MILLION_TOKENS:10.00}

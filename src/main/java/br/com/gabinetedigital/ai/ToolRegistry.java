@@ -221,7 +221,7 @@ public class ToolRegistry {
             var operationId=UUID.nameUUIDFromBytes((requestId+":"+call.name()).getBytes(StandardCharsets.UTF_8));
             if ("createBusiness".equals(call.name())) {
                 CreateBusinessQuery query=validated(args,CreateBusinessQuery.class);
-                BusinessResolution existing=businesses.resolve(query.name(),query.financialContext());
+                BusinessResolution existing=businesses.resolve(query.name(),null);
                 if (existing.status()==BusinessResolution.Status.RESOLVED)
                     return new Result(call.name(),false,"Esse negócio já está cadastrado: "
                         + existing.candidates().getFirst().name() + ".",existing);

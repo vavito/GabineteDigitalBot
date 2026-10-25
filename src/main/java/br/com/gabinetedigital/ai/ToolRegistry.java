@@ -12,6 +12,8 @@ import br.com.gabinetedigital.integration.gmail.GmailGateway;
 import br.com.gabinetedigital.integration.gmail.GmailQuery;
 import br.com.gabinetedigital.integration.tasks.GoogleTaskRecord;
 import br.com.gabinetedigital.integration.tasks.GoogleTasksGateway;
+import br.com.gabinetedigital.reminder.CreateReminder;
+import br.com.gabinetedigital.reminder.ReminderService;
 import br.com.gabinetedigital.task.*;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.*;
@@ -19,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.*;
@@ -32,6 +35,9 @@ public class ToolRegistry {
     public record Result(String name, boolean success, String message, Object data) {}
     record BusinessQuery(@NotNull UUID businessId) {}
     record TaskQuery(@NotNull TaskStatus status) {}
+    record CreateReminderQuery(@NotBlank @Size(max=500) String description,
+                               @NotBlank @Size(max=40) String dueAt,
+                               @Size(max=100) String timeZone) {}
     record CreateGoogleTaskQuery(UUID businessId, @NotBlank @Size(max=500) String description,
                                  @NotNull Priority priority, String dueDate,
                                  @Size(max=5000) String notes) {}
@@ -62,27 +68,33 @@ public class ToolRegistry {
     private final GoogleTasksGateway googleTasks;
     private final CalendarGateway calendar;
     private final GmailGateway gmail;
+    private final ReminderService reminders;
     private final ApprovalService approvals;
     private final ActionPolicyCatalog policies;
     private final List<Map<String,Object>> definitions;
     private final Map<String,Set<String>> fields = new LinkedHashMap<>();
     private final ZoneId defaultTimeZone;
+    private final boolean reminderToolsEnabled;
     private final boolean spreadsheetsEnabled;
     private final boolean googleTasksEnabled;
 
     @SuppressWarnings("unchecked")
+    @org.springframework.beans.factory.annotation.Autowired
     public ToolRegistry(ObjectMapper mapper, Validator validator, BusinessService businesses,
                         ExpenseRepository expenses, ExpenseService expenseService,
                         GoogleTasksGateway googleTasks, ActionPolicyCatalog policies,
                         ApprovalService approvals, CalendarGateway calendar, GmailGateway gmail,
-                        ExpenseMetricsService expenseMetrics,
+                        ExpenseMetricsService expenseMetrics, ReminderService reminders,
                         @org.springframework.beans.factory.annotation.Value("${app.reminders.time-zone:America/Sao_Paulo}") String defaultTimeZone,
+                        @org.springframework.beans.factory.annotation.Value("${app.reminders.ai-tools-enabled:false}") boolean reminderToolsEnabled,
                         @org.springframework.beans.factory.annotation.Value("${app.google.spreadsheets.enabled:false}") boolean spreadsheetsEnabled,
                         @org.springframework.beans.factory.annotation.Value("${app.google.tasks.enabled:false}") boolean googleTasksEnabled) throws Exception {
         this.mapper=mapper; this.validator=validator; this.businesses=businesses;
         this.expenses=expenses; this.expenseService=expenseService; this.googleTasks=googleTasks;
         this.policies=policies; this.approvals=approvals;
         this.calendar=calendar; this.gmail=gmail; this.defaultTimeZone=ZoneId.of(defaultTimeZone);
+        this.reminders=reminders;
+        this.reminderToolsEnabled=reminderToolsEnabled;
         this.expenseMetrics=expenseMetrics; this.spreadsheetsEnabled=spreadsheetsEnabled;
         this.googleTasksEnabled=googleTasksEnabled;
         var resource=new ClassPathResource("ai/tools-v1.json");
@@ -101,6 +113,16 @@ public class ToolRegistry {
         policies.validateToolNames(toolNames);
         this.definitions=List.copyOf(definitions);
     }
+    /** Compatibility constructor for tests and direct construction without reminder delivery wiring. */
+    public ToolRegistry(ObjectMapper mapper, Validator validator, BusinessService businesses,
+                        ExpenseRepository expenses, ExpenseService expenseService,
+                        GoogleTasksGateway googleTasks, ActionPolicyCatalog policies,
+                        ApprovalService approvals, CalendarGateway calendar, GmailGateway gmail,
+                        ExpenseMetricsService expenseMetrics, String defaultTimeZone,
+                        boolean spreadsheetsEnabled, boolean googleTasksEnabled) throws Exception {
+        this(mapper, validator, businesses, expenses, expenseService, googleTasks, policies, approvals,
+            calendar, gmail, expenseMetrics, null, defaultTimeZone, false, spreadsheetsEnabled, googleTasksEnabled);
+    }
     /** Direct API calls have no verified Telegram identity and therefore receive no approval tools. */
     public List<Map<String,Object>> definitions() { return definitions(0); }
     public List<Map<String,Object>> definitions(long userId) {
@@ -108,6 +130,8 @@ public class ToolRegistry {
             .filter(definition -> spreadsheetsEnabled || !"writeFinancialSheet".equals(definition.get("name")))
             .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
                 .contains(definition.get("name")))
+            .filter(definition -> reminderToolsEnabled || !"createReminder".equals(definition.get("name")))
+            .filter(definition -> userId > 0 || !"createReminder".equals(definition.get("name")))
             .filter(definition -> userId > 0 || policies.require((String)definition.get("name")).autonomy()
                 != ActionAutonomy.REQUIRES_APPROVAL)
             .toList();
@@ -125,6 +149,10 @@ public class ToolRegistry {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
         if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
             return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
+        if ("createReminder".equals(call.name()) && !reminderToolsEnabled)
+            return failure(call.name(),"A criação de lembretes pelo bot está temporariamente desabilitada.");
+        if ("createReminder".equals(call.name()) && userId <= 0)
+            return failure(call.name(),"Só o usuário Telegram autorizado pode agendar lembretes.");
         var policy=policies.require(call.name());
         try {
             if (call.arguments().length()>12000) return failure(call.name(),"Argumentos excedem o limite.");
@@ -182,6 +210,11 @@ public class ToolRegistry {
                     LocalDate dueDate=query.dueDate()==null || query.dueDate().isBlank()
                         ? null : LocalDate.parse(query.dueDate());
                     yield googleTasks.createTask(query.description().strip(),notes,dueDate);
+                }
+                case "createReminder" -> {
+                    var query=validated(args,CreateReminderQuery.class);
+                    yield reminders.create(new CreateReminder(operationId, query.description().strip(),
+                        LocalDateTime.parse(query.dueAt()), query.timeZone()));
                 }
                 case "listBusinesses" -> businesses.list(0);
                 case "resolveBusiness" -> {

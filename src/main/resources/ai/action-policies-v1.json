@@ -2,7 +2,7 @@
   "actions": [
     { "name": "registerExpense", "autonomy": "AUTOMATIC", "available": true, "rationale": "Registro local expressamente autorizado quando todos os campos forem validos." },
     { "name": "createTask", "autonomy": "AUTOMATIC", "available": true, "rationale": "Criação de tarefa no Google Tasks autorizada quando os dados estiverem completos." },
-    { "name": "createReminder", "autonomy": "AUTOMATIC", "available": false, "rationale": "Criacao local autorizada; ainda nao existe ferramenta de IA publicada para lembretes." },
+    { "name": "createReminder", "autonomy": "AUTOMATIC", "available": true, "rationale": "Agendamento pontual autorizado pelo usuário no próprio Telegram; a entrega é enviada somente ao usuário Telegram permitido." },
     { "name": "listBusinesses", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura." },
     { "name": "resolveBusiness", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura para esclarecer o negocio antes de um registro." },
     { "name": "listTasks", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura." },

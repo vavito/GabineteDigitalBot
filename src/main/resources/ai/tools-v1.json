@@ -97,6 +97,31 @@
   },
   {
     "type": "function",
+    "name": "createReminder",
+    "description": "Agenda um lembrete pontual e envia uma mensagem ao usuário no Telegram no horário pedido. Use para horários exatos ou relativos, como 'daqui a 2 minutos'. Calcule dueAt a partir da data e hora atuais fornecidas nas instruções, no fuso America/Sao_Paulo; não use Google Tasks para horários exatos.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "description": "O que o usuário quer lembrar"
+        },
+        "dueAt": {
+          "type": "string",
+          "description": "Data e hora local em ISO 8601: YYYY-MM-DDTHH:mm:ss"
+        },
+        "timeZone": {
+          "type": ["string", "null"],
+          "description": "Fuso IANA, normalmente America/Sao_Paulo"
+        }
+      },
+      "required": ["description", "dueAt", "timeZone"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
     "name": "listBusinesses",
     "description": "Lista os primeiros 50 negocios cadastrados; nao presume que a lista seja completa.",
     "strict": true,

@@ -3,6 +3,7 @@ package br.com.gabinetedigital.ai;
 import br.com.gabinetedigital.business.BusinessResolution;
 import br.com.gabinetedigital.expense.Expense;
 import br.com.gabinetedigital.integration.tasks.GoogleTaskRecord;
+import br.com.gabinetedigital.reminder.ReminderRecord;
 import br.com.gabinetedigital.task.Priority;
 import br.com.gabinetedigital.task.Task;
 import java.text.NumberFormat;
@@ -16,13 +17,15 @@ public final class AssistantToolResultFormatter {
     private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm").withZone(ZONE);
+    private static final DateTimeFormatter LOCAL_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm");
     private static final NumberFormat CURRENCY = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR"));
 
     private AssistantToolResultFormatter() {}
 
     public static String format(List<ToolRegistry.Result> results) {
         var written = results.stream().filter(ToolRegistry.Result::success)
-            .filter(result -> "registerExpense".equals(result.name()) || "createTask".equals(result.name()))
+            .filter(result -> "registerExpense".equals(result.name()) || "createTask".equals(result.name())
+                || "createReminder".equals(result.name()))
             .findFirst();
         if (written.isPresent()) return formatWrite(written.get());
 
@@ -42,6 +45,11 @@ public final class AssistantToolResultFormatter {
             message.append("\n📅 Prazo: ").append(task.dueDate() == null
                 ? "sem data definida" : DATE.format(task.dueDate()) + " (dia inteiro)");
             return message.toString();
+        }
+        if (result.data() instanceof ReminderRecord reminder) {
+            return "⏰ Lembrete agendado\n\n"
+                + "🔔 " + clean(reminder.description(), 240) + "\n"
+                + "📅 " + reminder.dueAt().format(LOCAL_DATE_TIME) + " (" + clean(reminder.timeZone(), 100) + ")";
         }
         if (result.data() instanceof Task task) {
             StringBuilder message = new StringBuilder("✅ Tarefa registrada\n\n")
@@ -84,6 +92,7 @@ public final class AssistantToolResultFormatter {
         return switch (result.name()) {
             case "registerExpense" -> "Não consegui registrar a despesa. Confirme o valor, a data, a categoria, quem pagou e o negócio associado.";
             case "createTask" -> "Não consegui registrar a tarefa. Confira os dados informados e tente novamente.";
+            case "createReminder" -> "Não consegui agendar esse lembrete. Confira a data e o horário e tente novamente.";
             case "completeTask" -> "Não consegui preparar a conclusão da tarefa. Confira se ela ainda está pendente.";
             case "listBusinesses", "resolveBusiness" -> "Não consegui consultar os negócios agora. Tente novamente em instantes.";
             case "listTasks" -> "Não consegui consultar suas tarefas agora. Tente novamente em instantes.";

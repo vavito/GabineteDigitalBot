@@ -12,9 +12,10 @@ As notificações ficam desligadas por padrão. O produtor automático exige tod
 TELEGRAM_ENABLED=true
 TELEGRAM_SEND_ENABLED=true
 TELEGRAM_NOTIFICATIONS_ENABLED=true
+REMINDER_TOOLS_ENABLED=true
 ```
 
-Também exige token, segredo e usuário autorizado válidos. O destinatário vem exclusivamente de `TELEGRAM_ALLOWED_USER_ID`. O gateway recusa entregas destinadas a outro usuário, inclusive entregas antigas depois de uma mudança de configuração.
+Também exige token, segredo e usuário autorizado válidos. `REMINDER_TOOLS_ENABLED` publica a ferramenta de linguagem natural; mantenha-a desligada até habilitar RLS no schema exposto e validar a política de atrasos D7. O destinatário vem exclusivamente de `TELEGRAM_ALLOWED_USER_ID`. O gateway recusa entregas destinadas a outro usuário, inclusive entregas antigas depois de uma mudança de configuração.
 
 `SUMMARY_ENABLED=true` mantém a composição de novos snapshots às 07h de São Paulo. `TELEGRAM_WORKER_ENABLED` controla o processamento de mensagens recebidas; não é necessário para consultar agendamentos já existentes. O webhook HTTPS é necessário para receber mensagens e callbacks, enquanto o envio proativo usa o Bot API.
 
@@ -51,7 +52,7 @@ O estado `SCHEDULED` de `reminders` continua significando que o lembrete não fo
 - `SKIPPED`: a janela já havia vencido antes da criação da entrega.
 - `FAILED`: o snapshot não pôde ser usado; investigar `skip_reason`.
 
-A criação de lembretes por linguagem natural ainda não foi habilitada como ferramenta da LLM. Os lembretes desta etapa são cadastrados pela API local documentada em `API.md`.
+O código da ferramenta `createReminder` aceita pedidos pontuais em linguagem natural, incluindo horários relativos como “daqui a 2 minutos”, e só é disponibilizado ao usuário Telegram autorizado. No Render ela permanece desligada até a proteção RLS do Supabase e a validação da política D7. Google Tasks continua sendo separado: seus prazos guardam somente a data.
 
 ## Acompanhamento pelo Beekeeper
 

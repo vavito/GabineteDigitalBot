@@ -113,17 +113,18 @@ ORDER BY version;
 | --- | --- | --- |
 | `DOCUMENT_EXTRACTION_ENABLED` | `true` | Analisa fotos JPEG/PNG de acordo com a legenda e o contexto. Requer anexos e armazenamento Supabase já configurados. |
 | `GOOGLE_TASKS_ENABLED` | `true` após a nova autorização | Publica criação, consulta e conclusão aprovada de tarefas no Google Tasks. |
-| `TELEGRAM_NOTIFICATIONS_ENABLED` | `true` após conferir a fila | Ativa avisos do Calendar perto de 30 minutos antes, além das notificações e resumos já enfileirados. |
+| `TELEGRAM_NOTIFICATIONS_ENABLED` | `false` até habilitar RLS no Supabase e validar D7 | Ativa avisos do Calendar perto de 30 minutos antes e entrega lembretes já agendados. |
+| `REMINDER_TOOLS_ENABLED` | `false` até habilitar RLS no Supabase e validar D7 | Publica a criação de lembretes pontuais por linguagem natural no bot. |
 
    As três flags acima são desligadas no Blueprint por padrão. No serviço já criado, defina-as no Environment do Render; `sync: false` no `render.yaml` não preenche variáveis de um serviço existente.
-5. Confirme que `TELEGRAM_ENABLED`, `TELEGRAM_WORKER_ENABLED` e `TELEGRAM_SEND_ENABLED` continuam `true`. O worker é necessário para os botões Aprovar/Cancelar; o sender é necessário para mensagens proativas.
+5. Mantenha `TELEGRAM_NOTIFICATIONS_ENABLED=false` e `REMINDER_TOOLS_ENABLED=false` até corrigir RLS no Supabase e validar a política de atrasos D7. Depois disso, confirme que `TELEGRAM_ENABLED`, `TELEGRAM_WORKER_ENABLED` e `TELEGRAM_SEND_ENABLED` continuam `true`; o sender é necessário para mensagens proativas.
 6. Faça um teste real de cada fluxo: envie uma foto com um pedido específico, crie e consulte uma tarefa, teste a aprovação de conclusão e coloque um evento com horário no Calendar para verificar o alerta. O aviso é aproximado e pode ser perdido se o serviço ficar fora durante toda a janela de atraso.
 
-Antes de ligar `TELEGRAM_NOTIFICATIONS_ENABLED`, verifique se há lembretes ou resumos antigos aguardando envio. A flag também pode liberar esses itens pendentes.
+Antes de ligar `TELEGRAM_NOTIFICATIONS_ENABLED`, verifique se há lembretes ou resumos antigos aguardando envio. A consulta atual encontrou zero notificações agendadas; valide novamente depois de proteger RLS.
 
 O resumo diário das 07h exige `SUMMARY_ENABLED=true`. Ele permanece desligado até a decisão D8 sobre retenção de trechos de e-mail nos snapshots. A integração de planilhas é independente: deixe `GOOGLE_SHEETS_ENABLED=false` até a validação financeira e a autorização necessária.
 
-O prazo do Google Tasks é somente uma data, sem horário. Pedidos como “me lembre daqui a 2 minutos” continuam exigindo a implementação de uma ferramenta `createReminder` para linguagem natural; nenhuma variável de ambiente ativa esse fluxo hoje.
+O prazo do Google Tasks é somente uma data, sem horário. O código agora inclui `createReminder` para pedidos como “me lembre daqui a 2 minutos”, independente do Google Tasks. A ferramenta fica desligada com `REMINDER_TOOLS_ENABLED=false` até proteger as tabelas públicas do Supabase com RLS; a entrega também requer `TELEGRAM_NOTIFICATIONS_ENABLED=true` e a validação das regras D7.
 
 ## 5. Piloto controlado
 

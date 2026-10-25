@@ -23,6 +23,8 @@ services:
         sync: false
       - key: TELEGRAM_NOTIFICATIONS_ENABLED
         value: "false"
+      - key: REMINDER_TOOLS_ENABLED
+        value: "false"
       - key: TELEGRAM_ATTACHMENTS_ENABLED
         value: "true"
       - key: AUDIO_TRANSCRIPTION_ENABLED

@@ -1,0 +1,65 @@
+package br.com.gabinetedigital.telegram;
+
+import br.com.gabinetedigital.ai.*;
+import br.com.gabinetedigital.approval.*;
+import br.com.gabinetedigital.conversation.ConversationRepository;
+import br.com.gabinetedigital.delivery.DeliveryService;
+import br.com.gabinetedigital.jobs.*;
+import java.time.Instant;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class TelegramApprovalRoutingTests {
+    private final JobQueueService jobs=mock(JobQueueService.class);
+    private final AssistantService assistant=mock(AssistantService.class);
+    private final ConversationRepository conversations=mock(ConversationRepository.class);
+    private final DeliveryService deliveries=mock(DeliveryService.class);
+    private final ApprovalService approvals=mock(ApprovalService.class);
+    private final TelegramApprovalNotificationService notifications=mock(TelegramApprovalNotificationService.class);
+    private final ObjectMapper mapper=new ObjectMapper();
+    private final TelegramMessageWorker worker=new TelegramMessageWorker(jobs,assistant,conversations,deliveries,
+        approvals,notifications,mapper);
+
+    private void assertApprovalRouted(List<ToolRegistry.Result> preceding) {
+        UUID actionId=UUID.randomUUID(), deliveryId=UUID.randomUUID(), jobId=UUID.randomUUID();
+        Instant now=Instant.now();
+        JobRecord job=new JobRecord(jobId,TelegramWebhookService.JOB_TYPE,
+            "{\"updateId\":501,\"userId\":123,\"chatId\":123,\"messageId\":42,\"text\":\"exclua a aba teste\"}",
+            JobStatus.PROCESSING,now,1,3,now.plusSeconds(180),"worker",UUID.randomUUID(),null,now,now);
+        when(jobs.reserveNext(anyString(),anyString(),any())).thenReturn(Optional.of(job));
+        when(conversations.existsById(any())).thenReturn(true);
+        List<ToolRegistry.Result> results=new ArrayList<>(preceding);
+        results.add(new ToolRegistry.Result("editFinancialSpreadsheet",true,"Aguardando aprovação",
+            Map.of("pendingActionId",actionId.toString())));
+        var reply=new AssistantResult(UUID.randomUUID(),UUID.randomUUID(),"simulated","test","COMPLETED",
+            "Confira a aprovação",results,new LlmGateway.Usage(0,0,0));
+        when(assistant.respond(any(),any(),eq(123L),anyString())).thenReturn(reply);
+        PendingAction action=new PendingAction(actionId,reply.requestId(),123,"editFinancialSpreadsheet",
+            "{}","hash",PendingActionStatus.PENDING,now,now.plusSeconds(900),null);
+        when(approvals.find(actionId,123)).thenReturn(Optional.of(action));
+        when(notifications.enqueue(action,123)).thenReturn(deliveryId);
+        var processed=worker.processNext();
+        assertThat(processed).isPresent();
+        assertThat(processed.orElseThrow().deliveryId()).isEqualTo(deliveryId);
+        verify(notifications).enqueue(action,123);
+        verify(jobs).complete(jobId,job.claimToken());
+        verifyNoInteractions(deliveries);
+    }
+
+    @Test void readBeforeDeleteProposalStillQueuesApprovalButtons() {
+        assertApprovalRouted(List.of(new ToolRegistry.Result("readFinancialSpreadsheet",true,"Consulta concluída",
+            Map.of("tabs",List.of("Teste de fórmulas")))));
+    }
+    @Test void multipleReadsAndMalformedResultDoNotHideLaterProposal() {
+        assertApprovalRouted(List.of(
+            new ToolRegistry.Result("readFinancialSpreadsheet",true,"Consulta",Map.of("values",List.of())),
+            new ToolRegistry.Result("readFinancialSpreadsheet",true,"Consulta",Map.of("pendingActionId","invalid")),
+            new ToolRegistry.Result("readFinancialSpreadsheet",true,"Consulta",Map.of("locale","pt_BR"))));
+    }
+    @Test void directProposalAndFailedReadAreHandled() {
+        assertApprovalRouted(List.of(new ToolRegistry.Result("readFinancialSpreadsheet",false,"Indisponível",null)));
+    }
+}

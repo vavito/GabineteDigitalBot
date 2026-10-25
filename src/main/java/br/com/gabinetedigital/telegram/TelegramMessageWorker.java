@@ -248,14 +248,17 @@ public class TelegramMessageWorker {
     }
 
     private Optional<UUID> pendingActionId(br.com.gabinetedigital.ai.AssistantResult result) {
+        if (result.toolResults() == null) return Optional.empty();
         for (var toolResult : result.toolResults()) {
             if (!toolResult.success() || toolResult.data() == null)
                 continue;
             try {
                 var data = objectMapper.valueToTree(toolResult.data());
-                return Optional.of(UUID.fromString(data.path("pendingActionId").asString()));
+                String id = data.path("pendingActionId").asString(null);
+                if (id != null && !id.isBlank()) return Optional.of(UUID.fromString(id));
             } catch (RuntimeException ignored) {
-                return Optional.empty();
+                // A consultation (or malformed result) must not hide a later approval proposal.
+                continue;
             }
         }
         return Optional.empty();

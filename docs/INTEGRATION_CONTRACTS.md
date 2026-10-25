@@ -35,14 +35,14 @@ O resumo diário consulta os eventos do dia e mensagens recebidas nas últimas 2
 - **Contas citadas:** XP, Mercado Pago e Santander.
 - **Separação necessária:** pessoa física, escritório e cada negócio. Honorários, recebíveis de imóveis, rateios com sócia e despesas pessoais podem se misturar.
 
-`SpreadsheetGateway.readRange(SpreadsheetRangeQuery)` lê um intervalo A1 por ID de planilha e retorna valores de célula tipados. Acesso por ID permite distinguir arquivos de mesmo nome. Para o novo fluxo de despesas, a aplicação cria um arquivo próprio na conta Google conectada e mantém uma aba por categoria; a ferramenta de exportação só fica disponível com `GOOGLE_SHEETS_ENABLED=true`, escopo OAuth `drive.file` autorizado e aprovação do lançamento no Telegram. A planilha pessoal permanece separada e não é lida nem alterada por este fluxo. O plano está em `FINANCIAL_AND_QUEUE_PLAN.md`.
+`SpreadsheetGateway.readRange(SpreadsheetRangeQuery)` lê um intervalo A1 por ID de planilha e retorna valores de célula tipados. Acesso por ID permite distinguir arquivos de mesmo nome. Para o novo fluxo de despesas, a aplicação cria um arquivo próprio na conta Google conectada e mantém uma aba por categoria. `createFinancialSpreadsheet` cria sob pedido explícito a planilha vazia, de modo idempotente, sem aprovação adicional no Telegram; exige `GOOGLE_SHEETS_ENABLED=true`, Sheets API ativa e consentimento OAuth `drive.file`. A exportação de despesas existentes continua exigindo aprovação no Telegram. A planilha pessoal permanece separada e não é lida nem alterada por este fluxo. O plano está em `FINANCIAL_AND_QUEUE_PLAN.md`.
 
 Os simuladores de cada gateway aceitam fixtures fornecidas pelo código de desenvolvimento e devolvem `simulated=true`. Nunca use dados reais do cliente como fixture versionada.
 
 ## Estado e próximos passos
 
 - OAuth, persistência criptografada dos tokens, leitura de Gmail/Agenda e criação aprovada de eventos estão implementados localmente e validados diretamente.
-- A integração de planilhas será criada em nome da conta Google conectada. Ela precisa da Sheets API ativada e de novo consentimento para `drive.file`; veja `GOOGLE_INTEGRATION.md`.
+- A integração de planilhas é criada em nome da conta Google conectada. Ela precisa da Sheets API ativada e consentimento para `drive.file`; veja `GOOGLE_INTEGRATION.md`.
 - OAuth Google e chamadas reais de leitura do Gmail/Agenda foram validados diretamente; falta confirmar os fluxos correspondentes pelo Telegram e validar uma criação aprovada de evento após deploy.
 - O financeiro de negócios e sua planilha serão construídos neste projeto. A planilha pessoal continua separada e requer mapeamento e compartilhamento autorizado ou amostra anonimizada.
 - S6.2 ainda define categorias oficiais, receitas/rateios e layout da planilha pessoal. O PostgreSQL é a fonte canônica da primeira fatia de despesas; outras fontes não serão consolidadas antes de regras próprias.

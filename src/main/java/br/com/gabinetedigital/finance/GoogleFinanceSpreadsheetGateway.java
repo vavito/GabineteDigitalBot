@@ -50,6 +50,12 @@ public class GoogleFinanceSpreadsheetGateway {
         return current.spreadsheetUrl();
     }
 
+    /** Creates the workbook on explicit request, or returns its existing URL without making a duplicate. */
+    public String createFinancialSpreadsheet() {
+        ensureSpreadsheet();
+        return spreadsheetUrl();
+    }
+
     public String syncExpense(ExpenseMetricsService.ExpenseSheetRow expense) {
         String spreadsheetId = ensureSpreadsheet();
         String tabName = ensureCategoryTab(spreadsheetId, expense.category());

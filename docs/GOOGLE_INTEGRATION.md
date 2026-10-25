@@ -7,7 +7,7 @@ Este guia configura Gmail e Google Agenda no serviço Render `gabinete-digital-b
 - **Gmail:** pesquisa da caixa de entrada por mensagens recentes, retornando remetente, assunto e trecho curto. Sem envio, alteração, leitura de anexos ou exposição do corpo completo.
 - **Agenda:** consulta eventos do calendário padrão. O cliente pode pedir a criação de um evento, mas o app só envia a criação depois de aprovação explícita no Telegram. O app não altera nem apaga eventos.
 - **Tarefas:** quando `GOOGLE_TASKS_ENABLED=true`, cria, consulta e conclui itens na lista padrão do Google Tasks. Criar é automático; concluir continua exigindo aprovação no Telegram. O prazo é somente uma data, sem horário exato.
-- **Planilha financeira:** depois de autorização adicional, o app cria um arquivo financeiro próprio na conta Google conectada e exporta somente despesas selecionadas e aprovadas pelo usuário no Telegram. O arquivo terá as abas `Resumo`, `Categorias` e uma aba para cada categoria registrada. O escopo `drive.file` limita o app a arquivos que ele criou ou que o usuário abriu explicitamente com ele; o app não lista nem lê outras planilhas.
+- **Planilha financeira:** após a autorização Google `drive.file`, o app cria um arquivo financeiro próprio na conta conectada. A criação vazia ocorre após pedido explícito, sem botão de aprovação no Telegram; exportações de despesas selecionadas continuam exigindo aprovação. O arquivo terá as abas `Resumo`, `Categorias` e uma aba para cada categoria registrada. O escopo `drive.file` limita o app a arquivos que ele criou ou que o usuário abriu explicitamente com ele; o app não lista nem lê outras planilhas.
 - **IA e armazenamento:** em uma consulta feita por conversa, remetente, assunto e trecho curto podem entrar no histórico persistido e ser enviados à OpenAI para responder ao pedido do usuário. O cliente aprovou expurgo após sete dias para trechos de e-mail e conteúdo derivado em conversas, snapshots e entregas armazenadas pelo app. A V23 foi aplicada no deploy `86f4e44`; ainda falta validar o descarte com dados controlados. O resumo diário atual não usa LLM, mas persiste um snapshot que contém os trechos e pode entregá-los no Telegram. Ele permanece desligado até validar o expurgo e concluir a comunicação sobre o uso de dados Google. O expurgo local não apaga mensagens já entregues no Telegram, registros do provedor OpenAI nem cópias preservadas em backups (até 30 dias).
 
 O Google classifica `gmail.readonly` como escopo restrito. O caso de uso de resumo generativo para produtividade é permitido pela política do Gmail, mas usar a API por um servidor que recebe, guarda ou transmite esses dados pode exigir verificação OAuth e avaliação anual de segurança CASA. O Google tem exceção de verificação para uso pessoal com poucos usuários, mas isso não elimina o dever de cumprir a política de dados. Antes de produção contínua, confirmar no Console/Google a aplicabilidade da avaliação ao modelo de uso deste cliente e considerar o custo do avaliador independente. No modo **Testing**, autorizações para esses escopos expiram em sete dias.
@@ -53,7 +53,7 @@ O `.env` local não é enviado ao Render. As entradas `sync: false` do Blueprint
 | `GOOGLE_OAUTH_START_TOKEN` | Segredo aleatório longo para proteger os endpoints de conexão |
 | `GOOGLE_OAUTH_ENCRYPTION_KEY` | Chave aleatória de 32 bytes codificada em Base64 |
 | `GOOGLE_OAUTH_ALLOWED_EMAIL` | Opcional: e-mail do cliente para restringir qual conta pode conectar |
-| `GOOGLE_SHEETS_ENABLED` | `false` até habilitar Sheets API e o cliente autorizar o novo escopo; depois `true` para publicar a ferramenta e ativar o worker |
+| `GOOGLE_SHEETS_ENABLED` | `true` no Blueprint de produção após habilitar Sheets API e o cliente autorizar `drive.file`; `false` continua sendo o padrão local |
 | `GOOGLE_SHEETS_WORKER_DELAY_MS` | Opcional: intervalo do worker, padrão `5000` |
 | `GOOGLE_TASKS_ENABLED` | `false` até habilitar Google Tasks API e autorizar o novo escopo; depois `true` para publicar as ferramentas |
 
@@ -69,7 +69,7 @@ $rng.Dispose()
 
 A chave Base64 não deve ser alterada depois de conectar a conta: ela é necessária para descriptografar os tokens persistidos. Se a chave for perdida, será preciso desconectar e autorizar novamente.
 
-Salve as variáveis. A aplicação executa as migrações Flyway pendentes no startup. Esta versão inclui `V19` para OAuth, `V20` (estado da planilha financeira), `V21` (recibos de alertas do Calendar), `V22` (RLS) e `V23` (expiração de conteúdo Gmail). Como uma migração anterior não foi aplicada automaticamente em um deploy, confira o histórico no banco antes de ativar as novas flags. Mantenha `GOOGLE_TASKS_ENABLED=false` até habilitar a API e o cliente autorizar o escopo. Mantenha `GOOGLE_SHEETS_ENABLED=false` enquanto a exportação não for validada. O resumo automático segue desligado até implantar/validar V23 e resolver a transparência D8.
+Salve as variáveis. A aplicação executa as migrações Flyway pendentes no startup. Esta versão inclui `V19` para OAuth, `V20` (estado da planilha financeira), `V21` (recibos de alertas do Calendar), `V22` (RLS) e `V23` (expiração de conteúdo Gmail). Como uma migração anterior não foi aplicada automaticamente em um deploy, confira o histórico no banco antes de ativar as novas flags. Mantenha `GOOGLE_TASKS_ENABLED=false` até habilitar a API e o cliente autorizar o escopo. O Blueprint ativa `GOOGLE_SHEETS_ENABLED` após a API e `drive.file` estarem configurados. O resumo automático segue desligado até implantar/validar V23 e resolver a transparência D8.
 
 ## 3. Gerar e enviar o link de autorização
 
@@ -122,7 +122,7 @@ ORDER BY version;
 
 Antes de ligar `TELEGRAM_NOTIFICATIONS_ENABLED`, verifique se há lembretes ou resumos antigos aguardando envio. A consulta atual encontrou zero notificações agendadas; valide novamente depois de proteger RLS.
 
-O resumo diário das 07h exige `SUMMARY_ENABLED=true`. Ele permanece desligado até implantar e validar o expurgo D8 de sete dias e informar ao cliente como os trechos Google são usados. A integração de planilhas é independente: deixe `GOOGLE_SHEETS_ENABLED=false` até a validação financeira e a autorização necessária.
+O resumo diário das 07h exige `SUMMARY_ENABLED=true`. Ele permanece desligado até implantar e validar o expurgo D8 de sete dias e informar ao cliente como os trechos Google são usados. A integração de planilhas é independente e controlada por `GOOGLE_SHEETS_ENABLED`.
 
 O prazo do Google Tasks é somente uma data, sem horário. O código agora inclui `createReminder` para pedidos como “me lembre daqui a 2 minutos”, independente do Google Tasks. A ferramenta permanece desligada com `REMINDER_TOOLS_ENABLED=false` até a validação operacional de D7; a entrega também requer `TELEGRAM_NOTIFICATIONS_ENABLED=true`.
 
@@ -131,7 +131,7 @@ O prazo do Google Tasks é somente uma data, sem horário. O código agora inclu
 1. Confirme o status OAuth e o e-mail esperado.
 2. Com o usuário Telegram autorizado, teste uma pergunta de leitura da Agenda e uma pergunta sobre e-mails recentes.
 3. Peça a criação de um compromisso na Agenda. Confira o título, a data e o horário sugeridos; aprove no botão do Telegram e confirme o evento no Google Agenda. O lembrete Telegram perto de 30 minutos antes depende de `TELEGRAM_NOTIFICATIONS_ENABLED=true` e da migração V21.
-4. Para a primeira exportação financeira, coloque `GOOGLE_SHEETS_ENABLED=true`, peça ao bot para exportar uma despesa e aprove a proposta. O app cria o arquivo na conta Google conectada e envia o link após concluir a fila.
+4. Com a Sheets API habilitada e o cliente já tendo autorizado `drive.file`, publique o Blueprint com `GOOGLE_SHEETS_ENABLED=true`. Peça ao bot para criar a planilha financeira: ele cria as abas `Resumo` e `Categorias` e responde com o link, sem pedir confirmação adicional no Telegram. Para exportar despesas existentes, peça a exportação e aprove a proposta; o app usará esse mesmo arquivo e enviará o link após concluir a fila.
 5. Só habilite o resumo automático depois de implantar e validar o expurgo de sete dias, revisar a retenção geral do histórico e informar ao cliente que trechos de Gmail podem aparecer nas respostas e no resumo; trechos usados em respostas podem ser enviados à OpenAI.
 6. Antes de manter o serviço para além do piloto, definir se o app continuará em uso pessoal/teste ou se será submetido à publicação e verificação OAuth requeridas. Testing expira o consentimento em sete dias.
 

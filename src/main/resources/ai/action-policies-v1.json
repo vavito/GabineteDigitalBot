@@ -19,7 +19,8 @@
     { "name": "createCalendarEvent", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Criação externa só é executada após confirmação explícita no Telegram." },
     { "name": "updateCalendarEvent", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Escritas em servicos externos exigem aprovacao explicita." },
     { "name": "deleteCalendarEvent", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Exclusoes em servicos externos exigem aprovacao explicita." },
-    { "name": "writeFinancialSheet", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Exportar despesas para a planilha é uma escrita externa e exige aprovação explícita no Telegram." },
+    { "name": "createFinancialSpreadsheet", "autonomy": "AUTOMATIC", "available": true, "rationale": "Cria a planilha financeira somente após pedido explícito; o consentimento OAuth Google drive.file continua obrigatório." },
+    { "name": "writeFinancialSheet", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Exportar despesas para a planilha exige pedido explícito e aprovação no Telegram." },
     { "name": "submitLegalProtocol", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Protocolos juridicos nao sao executados automaticamente." }
   ]
 }

@@ -15,20 +15,20 @@ Permitir que o usuário registre e consulte movimentações financeiras por ling
 ## Proposta para a primeira entrega
 
 1. **Livro financeiro do app:** PostgreSQL será a fonte canônica das novas movimentações de negócios, com identificadores estáveis e histórico de origem. Isso permite consultar saldos sem depender de uma chamada à planilha.
-2. **Planilha de negócios:** criar a planilha na conta conectada após consentimento para `drive.file`; manter abas `Resumo`, `Categorias` e uma por categoria usada. A aba `Categorias` guarda o nome e a aba correspondente. Cada aba de categoria terá o mesmo cabeçalho e um ID estável do lançamento para reconhecer repetições.
+2. **Planilha de negócios:** após consentimento para `drive.file`, o usuário pode pedir a criação do arquivo vazio, sem botão de aprovação no Telegram; a ferramenta cria o arquivo uma única vez e devolve o link existente em pedidos posteriores. Manter abas `Resumo`, `Categorias` e uma por categoria usada. A aba `Categorias` guarda o nome e a aba correspondente. Cada aba de categoria terá o mesmo cabeçalho e um ID estável do lançamento para reconhecer repetições.
 3. **Finanças pessoais:** manter a planilha pessoal separada. Só importar ou combinar dados depois de mapear abas, colunas e fórmulas com o cliente.
 4. **Separação:** cada movimentação pertence à pessoa física, ao escritório ou a um negócio específico. Não consolidar valores de contextos diferentes sem um filtro explícito.
 5. **Registro:** aceitar texto, áudio e dados extraídos de comprovantes. Pedir esclarecimento quando valor, data, negócio ou natureza não puderem ser determinados com segurança. Uma operação repetida do Telegram não pode criar dois lançamentos.
-6. **Planilha sob pedido:** só iniciar a sincronização após comando explícito e aprovação no botão do Telegram. A ferramenta envia somente os IDs exatos das despesas selecionadas; não altera nem apaga linhas.
+6. **Planilha sob pedido:** criar o arquivo vazio após pedido explícito, sem confirmação adicional no Telegram. Para exportar despesas, exigir comando explícito e aprovação no botão do Telegram. A ferramenta envia somente os IDs exatos das despesas selecionadas; não altera nem apaga linhas.
 
 ## Fatia implementada localmente
 
-- O primeiro corte cobre somente despesas em BRL que já estão no PostgreSQL. O PostgreSQL continua sendo a fonte canônica; a planilha é uma cópia de consulta, criada no primeiro envio aprovado.
+- O primeiro corte cobre somente despesas em BRL que já estão no PostgreSQL. O PostgreSQL continua sendo a fonte canônica; a planilha pode ser criada vazia sob pedido ou criada no primeiro envio aprovado.
 - O livro Google tem as abas `Resumo` e `Categorias`; cada categoria exportada ganha sua própria aba na navegação inferior. Categorias são descobertas dos lançamentos existentes, sem impor uma lista fixa antes de o cliente confirmar as categorias oficiais.
 - `Resumo` exibe total, quantidade e média das despesas que já foram exportadas para o período, além de agrupamentos por negócio e categoria. Na planilha, o período é o mês atual até a data da exportação; na consulta conversacional, o usuário pode pedir outro período. O conteúdo informa que não inclui receitas, saldo bancário, dívidas nem a planilha pessoal.
-- A exportação pede aprovação explícita por botão no Telegram e usa a fila persistente já existente. O UUID do lançamento é gravado na planilha e conferido antes de anexar novamente para evitar duplicação em retentativas.
+- A criação vazia é uma operação idempotente sob pedido explícito e retorna o mesmo link nos pedidos seguintes. A exportação pede aprovação explícita por botão no Telegram e usa a fila persistente já existente. O UUID do lançamento é gravado na planilha e conferido antes de anexar novamente para evitar duplicação em retentativas.
 - As métricas são somadas no backend; a LLM interpreta a solicitação e apresenta os resultados. Elas representam apenas o que foi lançado no app e não podem ser chamadas de balanço patrimonial ou saldo disponível.
-- A implementação ainda está local. O Render segue com `GOOGLE_SHEETS_ENABLED=false`. Para validar com o cliente, implantar a migração V20, habilitar a Sheets API, reconectar o Google para conceder `drive.file`, habilitar a flag e aprovar uma exportação controlada.
+- A criação vazia foi implementada localmente e o Blueprint ativa `GOOGLE_SHEETS_ENABLED=true`; o serviço Render só receberá o novo comportamento após publicar essas mudanças. O cliente informou que já habilitou as APIs e autorizou os escopos pedidos. Validar a criação e depois uma exportação controlada após a publicação.
 
 ### Dados mínimos a fechar antes de codificar o esquema
 
@@ -67,7 +67,7 @@ O pedido atual confirma o resumo diário às 07h. Outros relatórios recorrentes
 
 1. **Completar as regras financeiras** (S6.2): mapear contas, receitas, rateios, categorias oficiais e planilha pessoal. A primeira fatia só inclui despesas existentes no app.
 2. **Ampliar livro e consultas** (S6.5): incorporar tipos de movimentação e contextos adicionais depois de validar suas regras. Hoje há métricas determinísticas só para despesas em BRL.
-3. **Validar a escrita idempotente no Sheets** (S6.9): implantar, obter o novo consentimento OAuth `drive.file`, ligar a flag, testar a criação e o reprocessamento com o cliente.
+3. **Validar a escrita idempotente no Sheets** (S6.9): publicar, testar a criação vazia, exportar despesas com aprovação e conferir o reprocessamento com o cliente.
 4. **Adicionar balanços à agenda e à fila** (S6.10): criar relatório assíncrono, chaves únicas por período, entregas e política de falha/atraso. A exportação da planilha já usa a fila.
 5. **Consolidar e pilotar** (S6.8/S7): validar dados com exemplos do cliente, revisar o resumo e acompanhar custos e falhas antes de ativar envio recorrente.
 
@@ -77,7 +77,7 @@ O pedido atual confirma o resumo diário às 07h. Outros relatórios recorrentes
 - Se receitas de honorários, imóveis e recebíveis entram já no primeiro MVP ou numa etapa seguinte.
 - Como registrar rateios e transferências sem duplicar o balanço.
 - Layout/compartilhamento da planilha pessoal e confirmação da proposta de PostgreSQL como fonte canônica dos novos dados de negócios, com Google Sheets como espelho sob pedido.
-- O escopo OAuth de planilha `drive.file` e a Sheets API precisam ser habilitados; o cliente deve autorizar novamente antes da primeira exportação.
+- O escopo OAuth `drive.file` e a Sheets API precisam permanecer habilitados para criar e exportar a planilha. O cliente informou que já autorizou os itens da instrução Google.
 - Quais métricas entram no resumo das 07h. O cliente aprovou as janelas de atraso D7: resumo até antes das 13h no mesmo dia, lembrete pontual até 1h atrasado e aviso do Calendar até 3min após o marco de 30min.
 - Implantar e validar a retenção aprovada de sete dias para trechos de e-mail e conteúdo derivado; definir retenção de dados financeiros/conversas e confirmar a transparência do uso Google antes de ligar rotinas automáticas que incluam esses dados. Backups podem reter cópias por até 30 dias.
 

@@ -270,6 +270,18 @@
   },
   {
     "type": "function",
+    "name": "createFinancialSpreadsheet",
+    "description": "Cria a planilha financeira vazia na conta Google conectada quando o usuário pedir explicitamente. Prepara as abas Resumo e Categorias. Se a planilha já existir, retorna o mesmo link sem criar outra. Não exporta despesas; para isso use writeFinancialSheet.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
     "name": "writeFinancialSheet",
     "description": "Propõe exportar de 1 a 20 despesas já registradas para a planilha Google. Use os UUIDs retornados pelas ferramentas de despesas. A planilha é criada na conta Google conectada se ainda não existir. A exportação só ocorre após aprovação explícita pelo botão do Telegram.",
     "strict": true,

@@ -25,7 +25,7 @@ public final class AssistantToolResultFormatter {
     public static String format(List<ToolRegistry.Result> results) {
         var written = results.stream().filter(ToolRegistry.Result::success)
             .filter(result -> "registerExpense".equals(result.name()) || "createTask".equals(result.name())
-                || "createReminder".equals(result.name()))
+                || "createReminder".equals(result.name()) || "createFinancialSpreadsheet".equals(result.name()))
             .findFirst();
         if (written.isPresent()) return formatWrite(written.get());
 
@@ -39,6 +39,9 @@ public final class AssistantToolResultFormatter {
     }
 
     private static String formatWrite(ToolRegistry.Result result) {
+        if ("createFinancialSpreadsheet".equals(result.name()) && result.data() instanceof String url)
+            return "✅ Planilha financeira pronta\n\n📊 " + clean(url, 500)
+                + "\n\nEla já tem as abas Resumo e Categorias. Você pode pedir para registrar despesas e, quando quiser enviá-las à planilha, solicitar a exportação.";
         if (result.data() instanceof GoogleTaskRecord task) {
             StringBuilder message = new StringBuilder("✅ Tarefa criada no Google Tasks\n\n")
                 .append("📝 ").append(clean(task.title(), 240));
@@ -100,6 +103,7 @@ public final class AssistantToolResultFormatter {
             case "getCalendarEvents", "createCalendarEvent" -> "Não consegui acessar sua Google Agenda agora. Confira a conexão e tente novamente.";
             case "searchRecentEmails" -> "Não consegui consultar seus e-mails agora. Confira a conexão e tente novamente.";
             case "writeFinancialSheet" -> "Não consegui preparar a exportação para a planilha. Confira a conexão Google e tente novamente.";
+            case "createFinancialSpreadsheet" -> "Não consegui criar a planilha agora. Confira a conexão Google, a permissão drive.file e se a Google Sheets API está habilitada.";
             default -> "Não consegui concluir esse pedido. Confira as informações e tente novamente.";
         };
     }

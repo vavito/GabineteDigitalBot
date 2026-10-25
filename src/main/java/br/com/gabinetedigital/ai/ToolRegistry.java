@@ -4,6 +4,7 @@ import br.com.gabinetedigital.approval.ApprovalService;
 import br.com.gabinetedigital.business.*;
 import br.com.gabinetedigital.expense.*;
 import br.com.gabinetedigital.finance.ExpenseMetricsService;
+import br.com.gabinetedigital.finance.GoogleFinanceSpreadsheetGateway;
 import br.com.gabinetedigital.integration.IntegrationResult;
 import br.com.gabinetedigital.integration.calendar.CalendarGateway;
 import br.com.gabinetedigital.integration.calendar.CalendarQuery;
@@ -68,6 +69,7 @@ public class ToolRegistry {
     private final GoogleTasksGateway googleTasks;
     private final CalendarGateway calendar;
     private final GmailGateway gmail;
+    private final GoogleFinanceSpreadsheetGateway financeSpreadsheets;
     private final ReminderService reminders;
     private final ApprovalService approvals;
     private final ActionPolicyCatalog policies;
@@ -84,7 +86,8 @@ public class ToolRegistry {
                         ExpenseRepository expenses, ExpenseService expenseService,
                         GoogleTasksGateway googleTasks, ActionPolicyCatalog policies,
                         ApprovalService approvals, CalendarGateway calendar, GmailGateway gmail,
-                        ExpenseMetricsService expenseMetrics, ReminderService reminders,
+                        ExpenseMetricsService expenseMetrics, GoogleFinanceSpreadsheetGateway financeSpreadsheets,
+                        ReminderService reminders,
                         @org.springframework.beans.factory.annotation.Value("${app.reminders.time-zone:America/Sao_Paulo}") String defaultTimeZone,
                         @org.springframework.beans.factory.annotation.Value("${app.reminders.ai-tools-enabled:false}") boolean reminderToolsEnabled,
                         @org.springframework.beans.factory.annotation.Value("${app.google.spreadsheets.enabled:false}") boolean spreadsheetsEnabled,
@@ -93,6 +96,7 @@ public class ToolRegistry {
         this.expenses=expenses; this.expenseService=expenseService; this.googleTasks=googleTasks;
         this.policies=policies; this.approvals=approvals;
         this.calendar=calendar; this.gmail=gmail; this.defaultTimeZone=ZoneId.of(defaultTimeZone);
+        this.financeSpreadsheets=financeSpreadsheets;
         this.reminders=reminders;
         this.reminderToolsEnabled=reminderToolsEnabled;
         this.expenseMetrics=expenseMetrics; this.spreadsheetsEnabled=spreadsheetsEnabled;
@@ -121,13 +125,15 @@ public class ToolRegistry {
                         ExpenseMetricsService expenseMetrics, String defaultTimeZone,
                         boolean spreadsheetsEnabled, boolean googleTasksEnabled) throws Exception {
         this(mapper, validator, businesses, expenses, expenseService, googleTasks, policies, approvals,
-            calendar, gmail, expenseMetrics, null, defaultTimeZone, false, spreadsheetsEnabled, googleTasksEnabled);
+            calendar, gmail, expenseMetrics, null, null, defaultTimeZone, false, spreadsheetsEnabled, googleTasksEnabled);
     }
     /** Direct API calls have no verified Telegram identity and therefore receive no approval tools. */
     public List<Map<String,Object>> definitions() { return definitions(0); }
     public List<Map<String,Object>> definitions(long userId) {
         return definitions.stream()
-            .filter(definition -> spreadsheetsEnabled || !"writeFinancialSheet".equals(definition.get("name")))
+            .filter(definition -> spreadsheetsEnabled || !Set.of("writeFinancialSheet", "createFinancialSpreadsheet")
+                .contains(definition.get("name")))
+            .filter(definition -> userId > 0 || !"createFinancialSpreadsheet".equals(definition.get("name")))
             .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
                 .contains(definition.get("name")))
             .filter(definition -> reminderToolsEnabled || !"createReminder".equals(definition.get("name")))
@@ -149,6 +155,10 @@ public class ToolRegistry {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
         if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
             return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
+        if (!spreadsheetsEnabled && Set.of("createFinancialSpreadsheet", "writeFinancialSheet").contains(call.name()))
+            return failure(call.name(),"A integração financeira com planilhas ainda está desligada.");
+        if ("createFinancialSpreadsheet".equals(call.name()) && userId <= 0)
+            return failure(call.name(),"Só o usuário Telegram autorizado pode criar a planilha financeira.");
         if ("createReminder".equals(call.name()) && !reminderToolsEnabled)
             return failure(call.name(),"A criação de lembretes pelo bot está temporariamente desabilitada.");
         if ("createReminder".equals(call.name()) && userId <= 0)
@@ -216,6 +226,7 @@ public class ToolRegistry {
                     yield reminders.create(new CreateReminder(operationId, query.description().strip(),
                         LocalDateTime.parse(query.dueAt()), query.timeZone()));
                 }
+                case "createFinancialSpreadsheet" -> financeSpreadsheets.createFinancialSpreadsheet();
                 case "listBusinesses" -> businesses.list(0);
                 case "resolveBusiness" -> {
                     var query=validated(args,ResolveBusinessQuery.class);
@@ -257,6 +268,8 @@ public class ToolRegistry {
             }
             if(result instanceof BusinessResolution resolution)
                 return new Result(call.name(),resolution.status()==BusinessResolution.Status.RESOLVED,resolution.explanation(),resolution);
+            if("createFinancialSpreadsheet".equals(call.name()))
+                return new Result(call.name(),true,"Planilha financeira disponível.",result);
             if(result instanceof br.com.gabinetedigital.finance.ExpenseMetrics)
                 return new Result(call.name(),true,"Balanço calculado sobre as despesas registradas no app.",result);
             return new Result(call.name(),true,isWrite(call.name())?"Registro salvo no banco local.":"Consulta realizada; limite de 50 registros.",result);

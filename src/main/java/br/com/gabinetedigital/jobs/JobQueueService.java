@@ -133,6 +133,19 @@ public class JobQueueService {
         return getRequired(job.id());
     }
 
+    @Transactional
+    public JobRecord failPermanently(UUID id, UUID claimToken, String error) {
+        JobRecord job = lockClaim(id, claimToken);
+        Instant now = clock.instant();
+        jdbc.update("""
+            update background_jobs
+            set status = 'FAILED', locked_until = null, claimed_by = null, claim_token = null,
+                last_error = ?, updated_at = ?
+            where id = ?
+            """, truncate(error), timestamp(now), job.id());
+        return getRequired(job.id());
+    }
+
     @Transactional(readOnly = true)
     public Optional<JobRecord> find(UUID id) {
         return jdbc.query("select * from background_jobs where id = ?", JOB_MAPPER, id).stream().findFirst();

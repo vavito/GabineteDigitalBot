@@ -97,10 +97,9 @@ public class AssistantService {
                 if (reply.calls().isEmpty()) {
                     if (reply.text().isBlank()) throw new LlmUnavailableException("A IA nao produziu uma resposta utilizavel.");
                     // Never delegate confirmation of a write or failure to generated prose.
-                    if (results.stream().anyMatch(r -> tools.isWrite(r.name()) || !r.success())) {
-                        text=results.stream().map(r -> r.name()+": "+r.message())
-                            .collect(java.util.stream.Collectors.joining("\n"));
-                    } else text=reply.text();
+                    if (results.stream().anyMatch(r -> tools.isWrite(r.name()) || !r.success()))
+                        text=AssistantToolResultFormatter.format(results);
+                    else text=reply.text();
                     status="COMPLETED"; break;
                 }
                 if (reply.calls().size()>8) throw new LlmUnavailableException("Quantidade de ferramentas excede o limite.");

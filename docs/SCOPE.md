@@ -16,13 +16,13 @@ Atender uma única pessoa que administra advocacia, negócios próprios, finanç
 
 Despesas devem conter valor, moeda, data, negócio ou contexto financeiro, categoria, descrição e pagador quando aplicável. Campos obrigatórios ausentes ou referências ambíguas devem gerar perguntas antes da gravação. Regras de rateio precisam ser cadastradas e confirmadas; não podem ser presumidas.
 
-Tarefas terão descrição, status, prioridade, vencimento opcional e vínculo opcional com negócio ou assunto. O assistente poderá criar, listar, atualizar e concluir tarefas conforme as regras de autonomia abaixo.
+Tarefas serão criadas e consultadas na lista padrão do Google Tasks, sem cópia completa na base local. Prioridade, negócio e detalhes adicionais ficam nas notas quando informados. O prazo do Google Tasks é somente uma data; lembretes em horário exato são um recurso separado. Concluir tarefa continua exigindo aprovação no Telegram.
 
 ## Resumo diário e lembretes
 
 O resumo será enviado todos os dias às **07h**, no fuso `America/Sao_Paulo`. Deverá consolidar tarefas, pendências, compromissos, vencimentos financeiros, e-mails relevantes e prazos jurídicos já validados, conforme as fontes efetivamente conectadas.
 
-Na etapa inicial, o resumo será testado com dados locais e fontes simuladas. Na utilização real, fontes indisponíveis ou não conectadas deverão ser identificadas como tal; ausência de acesso não significa ausência de compromissos ou pendências.
+Na utilização real, o resumo consulta tarefas do Google Tasks e eventos do Google Calendar, além das outras fontes conectadas. Fontes indisponíveis ou não conectadas deverão ser identificadas como tal; ausência de acesso não significa ausência de compromissos ou pendências. Compromissos seguem no Calendar; o banco local guarda apenas recibos dos avisos Telegram enviados cerca de 30 minutos antes.
 
 Os horários de antecedência dos lembretes ainda não foram definidos. O sistema deve permitir configurá-los. As entregas precisam persistir no banco, com controle de tentativas e prevenção de duplicidades.
 

@@ -2,11 +2,13 @@ package br.com.gabinetedigital.summary;
 
 import java.sql.Timestamp;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /** Reads pending tasks already stored by the application. */
 @Component
+@ConditionalOnProperty(prefix = "app.local.tasks", name = "enabled", havingValue = "true")
 public class LocalTaskSummarySource implements SummarySource {
     private final JdbcTemplate jdbc;
 

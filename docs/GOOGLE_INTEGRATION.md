@@ -6,6 +6,8 @@ Este guia configura Gmail e Google Agenda no serviço Render `gabinete-digital-b
 
 - **Gmail:** pesquisa da caixa de entrada por mensagens recentes, retornando remetente, assunto e trecho curto. Sem envio, alteração, leitura de anexos ou exposição do corpo completo.
 - **Agenda:** consulta eventos do calendário padrão. O cliente pode pedir a criação de um evento, mas o app só envia a criação depois de aprovação explícita no Telegram. O app não altera nem apaga eventos.
+- **Tarefas:** quando `GOOGLE_TASKS_ENABLED=true`, cria, consulta e conclui itens na lista padrão do Google Tasks. Criar é automático; concluir continua exigindo aprovação no Telegram. O prazo é somente uma data, sem horário exato.
+- **Planilha financeira:** depois de autorização adicional, o app cria um arquivo financeiro próprio na conta Google conectada e exporta somente despesas selecionadas e aprovadas pelo usuário no Telegram. O arquivo terá as abas `Resumo`, `Categorias` e uma aba para cada categoria registrada. O escopo `drive.file` limita o app a arquivos que ele criou ou que o usuário abriu explicitamente com ele; o app não lista nem lê outras planilhas.
 - **IA e armazenamento:** em uma consulta feita por conversa, remetente, assunto e trecho curto podem entrar no histórico persistido e ser enviados à OpenAI para responder ao pedido do usuário. O resumo diário atual não usa LLM, mas persiste um snapshot que contém os trechos e pode entregá-los no Telegram. Ele permanece desligado até decidir a retenção D8 e obter concordância informada do cliente sobre esse fluxo.
 
 O Google classifica `gmail.readonly` como escopo restrito. O caso de uso de resumo generativo para produtividade é permitido pela política do Gmail, mas usar a API por um servidor que recebe, guarda ou transmite esses dados pode exigir verificação OAuth e avaliação anual de segurança CASA. O Google tem exceção de verificação para uso pessoal com poucos usuários, mas isso não elimina o dever de cumprir a política de dados. Antes de produção contínua, confirmar no Console/Google a aplicabilidade da avaliação ao modelo de uso deste cliente e considerar o custo do avaliador independente. No modo **Testing**, autorizações para esses escopos expiram em sete dias.
@@ -14,16 +16,18 @@ O Google classifica `gmail.readonly` como escopo restrito. O caso de uso de resu
 
 1. Entre no [Google Cloud Console](https://console.cloud.google.com/) com uma conta que possa administrar o projeto.
 2. Crie um projeto para o Gabinete Digital ou selecione um projeto exclusivo para esse app.
-3. Em **APIs e serviços → Biblioteca**, habilite **Gmail API** e **Google Calendar API**.
+3. Em **APIs e serviços → Biblioteca**, habilite **Gmail API**, **Google Calendar API**, **Google Sheets API** e **Google Tasks API**.
 4. Em **Google Auth Platform → Branding**, configure o nome `Gabinete Digital`, e-mail de suporte e contato do desenvolvedor. Se o Console pedir domínio, política de privacidade e página inicial, use endereços públicos do produto antes de solicitar revisão.
 5. Em **Audience**, escolha **External** para uma conta Google pessoal. No piloto, mantenha **Testing** e inclua o e-mail do cliente como test user.
-6. Em **Data Access**, adicione os escopos abaixo. Declare apenas esses escopos; não adicione Drive nem Projuris.
+6. Em **Data Access**, adicione os escopos abaixo. `drive.file` é usado para criar e atualizar somente o arquivo financeiro criado pelo próprio app; não dá acesso geral ao Drive.
 
 ```text
 openid
 email
 https://www.googleapis.com/auth/gmail.readonly
 https://www.googleapis.com/auth/calendar.events.owned
+https://www.googleapis.com/auth/drive.file
+https://www.googleapis.com/auth/tasks
 ```
 
 7. Em **Clients → Create client**, selecione **Web application**. Cadastre este redirect URI exatamente:
@@ -49,6 +53,9 @@ O `.env` local não é enviado ao Render. As entradas `sync: false` do Blueprint
 | `GOOGLE_OAUTH_START_TOKEN` | Segredo aleatório longo para proteger os endpoints de conexão |
 | `GOOGLE_OAUTH_ENCRYPTION_KEY` | Chave aleatória de 32 bytes codificada em Base64 |
 | `GOOGLE_OAUTH_ALLOWED_EMAIL` | Opcional: e-mail do cliente para restringir qual conta pode conectar |
+| `GOOGLE_SHEETS_ENABLED` | `false` até habilitar Sheets API e o cliente autorizar o novo escopo; depois `true` para publicar a ferramenta e ativar o worker |
+| `GOOGLE_SHEETS_WORKER_DELAY_MS` | Opcional: intervalo do worker, padrão `5000` |
+| `GOOGLE_TASKS_ENABLED` | `false` até habilitar Google Tasks API e autorizar o novo escopo; depois `true` para publicar as ferramentas |
 
 Para gerar o token de início e a chave de criptografia no PowerShell, execute este bloco duas vezes e guarde os dois resultados como segredos diferentes:
 
@@ -62,7 +69,7 @@ $rng.Dispose()
 
 A chave Base64 não deve ser alterada depois de conectar a conta: ela é necessária para descriptografar os tokens persistidos. Se a chave for perdida, será preciso desconectar e autorizar novamente.
 
-Salve as variáveis. O deploy novo aplica Flyway `V19` e cria as tabelas OAuth. Mantenha `SUMMARY_ENABLED=false` durante o teste; ele continua desligado no Blueprint.
+Salve as variáveis. A aplicação executa as migrações Flyway pendentes no startup. Esta versão inclui `V20` (estado da planilha financeira) e `V21` (recibos de alertas do Calendar), além de `V19` para OAuth. Como uma migração anterior não foi aplicada automaticamente em um deploy, confira o histórico no banco antes de ativar as novas flags. Mantenha `GOOGLE_TASKS_ENABLED=false` até habilitar a API e o cliente autorizar o escopo. Mantenha `GOOGLE_SHEETS_ENABLED=false` enquanto a exportação não for validada. O resumo automático segue separado e desligado até resolver a retenção D8.
 
 ## 3. Gerar e enviar o link de autorização
 
@@ -80,17 +87,52 @@ $token = $null
 $secure.Dispose()
 ```
 
-O cliente abre o link, escolhe a própria conta Google, revisa as permissões e aprova. O callback conclui a conexão e mostra uma confirmação. Se falhar ou expirar, gere outro link. Não encaminhe o token `GOOGLE_OAUTH_START_TOKEN` ao cliente.
+O cliente abre o link, escolhe a própria conta Google, revisa as permissões e aprova. Depois que um escopo novo, como Sheets ou Tasks, for adicionado, gere um novo link: o consentimento existente não inclui essa permissão. O callback conclui a conexão e mostra uma confirmação. Se falhar ou expirar, gere outro link. Não encaminhe o token `GOOGLE_OAUTH_START_TOKEN` ao cliente.
 
 Para confirmar a conta conectada, use o endpoint protegido `GET /api/integrations/google/oauth/status` com o mesmo cabeçalho `Authorization: Bearer ...`. Para revogar e apagar os tokens locais, use `POST /api/integrations/google/oauth/disconnect`. Esses endpoints não devem ser chamados pelo navegador público.
 
-## 4. Piloto controlado
+## 4. Ativar as funcionalidades novas
+
+Faça estas etapas nesta ordem para o serviço Render existente:
+
+1. Publique o código atualizado no repositório e aguarde o deploy terminar. Mantenha `GOOGLE_TASKS_ENABLED=false` e `TELEGRAM_NOTIFICATIONS_ENABLED=false` enquanto confirma o startup.
+2. No Beekeeper, confira se Flyway registrou as migrações `20` e `21` com `success=true`:
+
+```sql
+SELECT version, description, success, installed_on
+FROM flyway_schema_history
+WHERE version IN ('20', '21')
+ORDER BY version;
+```
+
+   Se alguma não aparecer ou estiver com falha, não ative os alertas ainda. Resolva a migração no banco Supabase antes de continuar. A V21 é necessária para gravar os recibos de alerta do Calendar.
+3. No Google Cloud, habilite **Google Tasks API**. Gere um novo link de autorização usando o comando da seção anterior e envie ao cliente. Ele precisa autorizar novamente a mesma conta Google para conceder `https://www.googleapis.com/auth/tasks`. Depois, confira no endpoint `/oauth/status` se a conta continua conectada e se `grantedScopes` contém esse escopo.
+4. No Render → serviço `gabinete-digital-bot` → **Environment**, altere as flags:
+
+| Variável | Valor para ativar | Efeito |
+| --- | --- | --- |
+| `DOCUMENT_EXTRACTION_ENABLED` | `true` | Analisa fotos JPEG/PNG de acordo com a legenda e o contexto. Requer anexos e armazenamento Supabase já configurados. |
+| `GOOGLE_TASKS_ENABLED` | `true` após a nova autorização | Publica criação, consulta e conclusão aprovada de tarefas no Google Tasks. |
+| `TELEGRAM_NOTIFICATIONS_ENABLED` | `true` após conferir a fila | Ativa avisos do Calendar perto de 30 minutos antes, além das notificações e resumos já enfileirados. |
+
+   As três flags acima são desligadas no Blueprint por padrão. No serviço já criado, defina-as no Environment do Render; `sync: false` no `render.yaml` não preenche variáveis de um serviço existente.
+5. Confirme que `TELEGRAM_ENABLED`, `TELEGRAM_WORKER_ENABLED` e `TELEGRAM_SEND_ENABLED` continuam `true`. O worker é necessário para os botões Aprovar/Cancelar; o sender é necessário para mensagens proativas.
+6. Faça um teste real de cada fluxo: envie uma foto com um pedido específico, crie e consulte uma tarefa, teste a aprovação de conclusão e coloque um evento com horário no Calendar para verificar o alerta. O aviso é aproximado e pode ser perdido se o serviço ficar fora durante toda a janela de atraso.
+
+Antes de ligar `TELEGRAM_NOTIFICATIONS_ENABLED`, verifique se há lembretes ou resumos antigos aguardando envio. A flag também pode liberar esses itens pendentes.
+
+O resumo diário das 07h exige `SUMMARY_ENABLED=true`. Ele permanece desligado até a decisão D8 sobre retenção de trechos de e-mail nos snapshots. A integração de planilhas é independente: deixe `GOOGLE_SHEETS_ENABLED=false` até a validação financeira e a autorização necessária.
+
+O prazo do Google Tasks é somente uma data, sem horário. Pedidos como “me lembre daqui a 2 minutos” continuam exigindo a implementação de uma ferramenta `createReminder` para linguagem natural; nenhuma variável de ambiente ativa esse fluxo hoje.
+
+## 5. Piloto controlado
 
 1. Confirme o status OAuth e o e-mail esperado.
 2. Com o usuário Telegram autorizado, teste uma pergunta de leitura da Agenda e uma pergunta sobre e-mails recentes.
-3. Peça um lembrete/evento simples. Confira o título, data e horário sugeridos; aprove no botão do Telegram e confirme o evento no Google Agenda.
-4. Não habilite o resumo automático até resolver D8, revisar a retenção do histórico e informar ao cliente que Gmail/Agenda podem alimentar a OpenAI para responder às solicitações.
-5. Antes de manter o serviço para além do piloto, definir se o app continuará em uso pessoal/teste ou se será submetido à publicação e verificação OAuth requeridas. Testing expira o consentimento em sete dias.
+3. Peça a criação de um compromisso na Agenda. Confira o título, a data e o horário sugeridos; aprove no botão do Telegram e confirme o evento no Google Agenda. O lembrete Telegram perto de 30 minutos antes depende de `TELEGRAM_NOTIFICATIONS_ENABLED=true` e da migração V21.
+4. Para a primeira exportação financeira, coloque `GOOGLE_SHEETS_ENABLED=true`, peça ao bot para exportar uma despesa e aprove a proposta. O app cria o arquivo na conta Google conectada e envia o link após concluir a fila.
+5. Só habilite o resumo automático depois de resolver D8, revisar a retenção do histórico e informar ao cliente que Gmail/Agenda podem alimentar a OpenAI para responder às solicitações.
+6. Antes de manter o serviço para além do piloto, definir se o app continuará em uso pessoal/teste ou se será submetido à publicação e verificação OAuth requeridas. Testing expira o consentimento em sete dias.
 
 ## Limites implementados
 
@@ -98,4 +140,5 @@ Para confirmar a conta conectada, use o endpoint protegido `GET /api/integration
 - A busca do Gmail considera no máximo 20 mensagens nos últimos sete dias e oculta categorias Promoções, Social e Fóruns.
 - A consulta da Agenda cobre até 31 dias por chamada e lê no máximo 500 eventos por calendário.
 - A criação de evento precisa de aprovação explícita e é idempotente.
+- Tarefas usam a lista padrão do Google Tasks; a API descarta a parte de horário do prazo.
 - `calendar.events.owned` permite mais ações no Google do que o backend expõe. O código implementa somente leitura e criação aprovada; update/delete continuam sem ferramenta.

@@ -41,7 +41,9 @@ Para `gpt-6-luna`, os valores padrão são US$ 0,10 por milhão de tokens de ent
 
 Quando `AUDIO_TRANSCRIPTION_ENABLED=true`, áudios no Telegram usam a mesma `OPENAI_API_KEY` e o endpoint oficial de transcrição com `gpt-transcribe`; a chamada seguinte ao assistente usa o modelo e o esforço configurados em `OPENAI_MODEL` e `OPENAI_REASONING_EFFORT`, mesmo que o fluxo de texto continue simulado. A tabela oficial lista `gpt-transcribe` a US$ 0,0045 por minuto de áudio. Essa cobrança por duração ainda não aparece no relatório de custo por tokens; inclua-a no acompanhamento e confira a [página oficial de preços](https://developers.openai.com/api/docs/pricing) antes de ativar. Um teste real no Telegram confirmou transcrição e resposta; a flag voltou a ficar desligada no Render.
 
-Quando `DOCUMENT_EXTRACTION_ENABLED=true`, fotos JPEG/PNG de comprovantes seguem à Responses API com `store=false` e saída JSON Schema. O modelo `OPENAI_MODEL` recebe imagem de alta definição e retorna campos estruturados; a chamada é registrada em `llm_call_metrics`, incluindo os tokens de imagem reportados como entrada. O relatório estima custo pela tarifa local de entrada/saída, que precisa acompanhar o modelo configurado. A extração não persiste OCR integral e encaminha apenas os campos curtos ao assistente, que só usa `registerExpense` quando negócio e campos obrigatórios estiverem claros. Ver [política de anexos](ATTACHMENTS.md), [guia de visão](https://developers.openai.com/api/docs/guides/images-vision) e [preços](https://developers.openai.com/api/docs/pricing). A flag fica desligada no Render fora dos testes controlados.
+Quando `DOCUMENT_EXTRACTION_ENABLED=true`, qualquer imagem JPEG/PNG segue à Responses API com `store=false` e saída JSON Schema. O modelo `OPENAI_MODEL` recebe a imagem e o pedido/legenda; retorna resumo visual curto, resposta preliminar ao pedido, fatos relevantes e incertezas. A chamada é registrada em `llm_call_metrics`, incluindo os tokens de imagem reportados como entrada. O relatório estima custo pela tarifa local de entrada/saída, que precisa acompanhar o modelo configurado. A extração não persiste OCR integral e encaminha somente os dados curtos ao assistente. Uma escrita só ocorre se o pedido a justificar e os campos obrigatórios estiverem claros. Ver [política de anexos](ATTACHMENTS.md), [guia de visão](https://developers.openai.com/api/docs/guides/images-vision) e [preços](https://developers.openai.com/api/docs/pricing). A flag fica desligada no Render fora dos testes controlados.
+
+O assistente responde no Telegram com texto simples formatado para leitura em celular. O envio converte o subconjunto comum de Markdown em texto sem asteriscos literais, e resultados de escrita usam confirmações determinísticas com os dados salvos, sem expor nomes de ferramentas ou detalhes internos do banco.
 
 Para ativar o teto local, defina `AI_MONTHLY_BUDGET_USD` no `.env`. Antes de cada chamada, a aplicação reserva uma estimativa baseada em duas vezes o tamanho em caracteres da entrada serializada e no máximo de tokens de saída permitido; após uma resposta concluída, troca a reserva pelo valor calculado dos tokens reportados. Se houver falha sem informação de uso, a reserva permanece contabilizada até o mês UTC seguinte, para não liberar espaço como se a cobrança fosse zero. Esse controle é uma proteção estimada: uma chamada pode ultrapassar a reserva e falhas podem ter uso não reportado. Configure também um limite de gastos no provedor para uma proteção independente.
 
@@ -130,7 +132,7 @@ Invoke-RestMethod "$baseUrl/api/assistant/messages" -Method Post -ContentType 'a
 
 $body = @{
     requestId = [guid]::NewGuid().ToString()
-    text = 'tarefa {"businessId":null,"description":"Conferir comprovante","priority":"HIGH","dueAt":null}'
+    text = 'tarefa {"businessId":null,"description":"Conferir comprovante","priority":"HIGH","dueDate":null,"notes":null}'
 } | ConvertTo-Json
 Invoke-RestMethod "$baseUrl/api/assistant/messages" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($body))
 ```
@@ -141,9 +143,9 @@ Comandos disponíveis:
 - `resolver REFERENCIA`: resolve nome, apelido cadastrado ou UUID, sem presumir contexto financeiro.
 - `tarefas`: lista até 50 tarefas pendentes.
 - `despesas UUID`: lista até 50 despesas de um negócio.
-- `tarefa {JSON}`: exige `businessId`, `description`, `priority` e `dueAt`; negócio e vencimento podem ser `null`.
+- `tarefa {JSON}`: exige `businessId`, `description`, `priority`, `dueDate` e `notes`; negócio, data e notas podem ser `null`. O prazo no Google Tasks é só uma data, sem horário.
 - `despesa {JSON}`: exige `businessId`, `amount`, `currency`, `occurredOn`, `category`, `description` e `payer`.
-- `complemento {JSON}`: na mesma conversa, mescla os campos com o ultimo pedido estruturado ainda nao salvo. Exemplo: primeiro `tarefa {"businessId":null,"description":"Conferir recibos","dueAt":null}`; depois `complemento {"priority":"HIGH"}`. O simulador nao interpreta a palavra `Alta` em linguagem natural.
+- `complemento {JSON}`: na mesma conversa, mescla os campos com o ultimo pedido estruturado ainda nao salvo. Exemplo: primeiro `tarefa {"businessId":null,"description":"Conferir recibos","priority":"HIGH","dueDate":null,"notes":null}`. O simulador nao interpreta a palavra `Alta` em linguagem natural.
 
 Exemplo de texto para despesa (substitua o UUID pelo negócio cadastrado):
 
@@ -151,7 +153,7 @@ Exemplo de texto para despesa (substitua o UUID pelo negócio cadastrado):
 despesa {"businessId":"00000000-0000-0000-0000-000000000001","amount":850.00,"currency":"BRL","occurredOn":"2026-10-23","category":"Material","description":"Cimento","payer":"Titular"}
 ```
 
-O simulador não adivinha dados a partir de linguagem natural. No modo OpenAI, o texto pode ser natural; consultas, criação de tarefa e resolução de negócio ambíguo já foram exercitadas com dados fictícios em ambiente isolado.
+O simulador não adivinha dados a partir de linguagem natural. A criação/listagem de tarefas pelo assistente exige `GOOGLE_TASKS_ENABLED=true`, API habilitada e consentimento OAuth para Google Tasks. Com essa integração desligada, as ferramentas não são publicadas. O prazo externo é somente data; lembrete para horário exato ainda é um recurso separado.
 
 ## Erro 400 com acentos no Windows PowerShell
 
@@ -173,7 +175,7 @@ Uma resolucao falha ou ambigua impede qualquer tentativa de escrita durante o re
 
 O backend mantém a lista permitida, rejeita campos extras ou ausentes, aplica Bean Validation e atribui IDs de gravação estáveis. `action-policies-v1.json` declara autonomia no backend e não é enviado ao provedor. As ferramentas publicadas são verificadas contra o catálogo no startup; somente consultas (`READ_ONLY`) e operações locais previamente autorizadas (`AUTOMATIC`) podem ser expostas para execução direta. Há no máximo uma tentativa de escrita por mensagem. A confirmação textual de gravações e falhas vem do resultado do backend, não da redação gerada pelo modelo. Os serviços de domínio continuam responsáveis pelas gravações.
 
-Exclusões, alterações/conclusões de tarefas, cancelamentos de lembretes, envios a terceiros, escritas externas e protocolos jurídicos estão classificados para aprovação e não são ferramentas publicadas. O backend persiste propostas com usuário, pedido de origem, ação, parâmetros JSON canônicos, hash SHA-256 e validade configurável (15 minutos por padrão). Repetições com o mesmo ID e conteúdo são idempotentes; trocar dados ou usuário no mesmo ID é rejeitado. A S4.4 fornece persistência e leitura restrita ao dono; não há ainda botões ou endpoint de confirmação. A S4.5 completará a decisão humana e a execução. Não basta o modelo solicitar uma operação para torná-la autorizada.
+Conclusões de tarefas, criações de eventos na Agenda e exportações financeiras exigem aprovação e só são executadas pelo callback autenticado do Telegram. O backend persiste propostas com usuário, pedido de origem, ação, parâmetros JSON canônicos, hash SHA-256 e validade configurável (15 minutos por padrão). Repetições com o mesmo ID e conteúdo são idempotentes; trocar dados ou usuário no mesmo ID é rejeitado. Exclusões, alterações de tarefas, cancelamentos de lembretes, envios a terceiros e protocolos jurídicos não têm ferramenta publicada. Não basta o modelo solicitar uma operação para torná-la autorizada.
 
 O adaptador envia `store=false`, schemas estritos e `parallel_tool_calls=false`. O loop preserva itens de saída e raciocínio opaco entre chamadas; não guarda nem exibe raciocínio bruto. Não faz retries automáticos e não retorna corpos de erro do provedor ou credenciais ao cliente. `store=false` não é garantia de ausência de retenção operacional pelo provedor; a política aplicável deve ser avaliada antes de dados reais.
 

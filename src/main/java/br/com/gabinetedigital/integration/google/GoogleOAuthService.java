@@ -10,6 +10,7 @@ import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.core.ParameterizedTypeReference;
@@ -30,7 +31,10 @@ public class GoogleOAuthService {
     private static final String REVOCATION_ENDPOINT = "https://oauth2.googleapis.com/revoke";
     public static final String GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
     public static final String CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
-    private static final List<String> SCOPES = List.of("openid", "email", GMAIL_READ_SCOPE, CALENDAR_EVENTS_SCOPE);
+    public static final String DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+    public static final String TASKS_SCOPE = "https://www.googleapis.com/auth/tasks";
+    private static final List<String> SCOPES = List.of("openid", "email", GMAIL_READ_SCOPE, CALENDAR_EVENTS_SCOPE,
+        DRIVE_FILE_SCOPE, TASKS_SCOPE);
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ParameterizedTypeReference<Map<String, Object>> TOKEN_BODY = new ParameterizedTypeReference<>() {};
 
@@ -136,6 +140,17 @@ public class GoogleOAuthService {
             && connection.expiresAt().isAfter(Instant.now().plusSeconds(90)))
             return cipher.decrypt(connection.accessTokenEncrypted());
         return refresh(connection);
+    }
+
+    /** Returns a token only when the connected account granted the requested least-privilege scope. */
+    public String accessToken(String requiredScope) {
+        Objects.requireNonNull(requiredScope, "requiredScope");
+        GoogleConnectionRepository.StoredConnection connection = connections.find()
+            .filter(GoogleConnectionRepository.StoredConnection::connected)
+            .orElseThrow(GoogleAuthorizationRequiredException::new);
+        if (!Set.of(connection.scopes().split("\\s+")).contains(requiredScope))
+            throw new GoogleScopeRequiredException(requiredScope);
+        return accessToken();
     }
 
     public ConnectionStatus status() {

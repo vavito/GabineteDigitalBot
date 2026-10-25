@@ -2,11 +2,13 @@ package br.com.gabinetedigital.approval;
 
 import br.com.gabinetedigital.ai.ActionAutonomy;
 import br.com.gabinetedigital.ai.ActionPolicyCatalog;
+import br.com.gabinetedigital.expense.ExpenseRepository;
 import br.com.gabinetedigital.integration.IntegrationStatus;
 import br.com.gabinetedigital.integration.calendar.CalendarGateway;
 import br.com.gabinetedigital.integration.calendar.CreateCalendarEventCommand;
-import br.com.gabinetedigital.task.TaskRepository;
-import br.com.gabinetedigital.task.TaskService;
+import br.com.gabinetedigital.integration.tasks.GoogleTasksGateway;
+import br.com.gabinetedigital.jobs.JobQueueService;
+import br.com.gabinetedigital.jobs.JobSubmission;
 import br.com.gabinetedigital.task.TaskStatus;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -36,21 +38,26 @@ public class ApprovalService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final ActionPolicyCatalog policies;
-    private final TaskRepository tasks;
-    private final TaskService taskService;
+    private final GoogleTasksGateway googleTasks;
     private final CalendarGateway calendar;
+    private final ExpenseRepository expenses;
+    private final JobQueueService jobs;
+    private final boolean spreadsheetsEnabled;
     private final Duration ttl;
 
     public ApprovalService(JdbcTemplate jdbc, ObjectMapper mapper, ActionPolicyCatalog policies,
-                           TaskRepository tasks, TaskService taskService,
-                           CalendarGateway calendar,
+                           GoogleTasksGateway googleTasks,
+                           CalendarGateway calendar, ExpenseRepository expenses, JobQueueService jobs,
+                           @Value("${app.google.spreadsheets.enabled:false}") boolean spreadsheetsEnabled,
                            @Value("${app.approval.ttl:PT15M}") Duration ttl) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.policies = policies;
-        this.tasks = tasks;
-        this.taskService = taskService;
+        this.googleTasks = googleTasks;
         this.calendar = calendar;
+        this.expenses = expenses;
+        this.jobs = jobs;
+        this.spreadsheetsEnabled = spreadsheetsEnabled;
         if (ttl == null || ttl.isZero() || ttl.isNegative() || ttl.compareTo(Duration.ofHours(24)) > 0)
             throw new IllegalArgumentException("A validade da aprovacao deve ser maior que zero e no maximo 24 horas.");
         this.ttl = ttl;
@@ -109,7 +116,7 @@ public class ApprovalService {
         return Optional.of(result.getFirst());
     }
 
-    /** Resolves a callback once. Completing the local task and marking the action EXECUTED share one transaction. */
+    /** Resolves a callback once. The approval receipt is durable; external writes use provider idempotency. */
     @Transactional
     public ApprovalResolution decide(UUID id, long userId, ApprovalDecision decision) {
         Objects.requireNonNull(id, "id");
@@ -138,22 +145,89 @@ public class ApprovalService {
         return switch (action.actionName()) {
             case "completeTask" -> completeTask(action, now);
             case "createCalendarEvent" -> createCalendarEvent(action, now);
+            case "writeFinancialSheet" -> writeFinancialSheet(action, now);
             default -> throw new IllegalStateException("Ainda não há executor habilitado para esta operação.");
         };
     }
 
-    private ApprovalResolution completeTask(PendingAction action, Instant now) {
-        UUID taskId = taskId(action.parametersJson());
-        var task = tasks.findByIdForUpdate(taskId).orElse(null);
-        if (task == null || task.status != TaskStatus.PENDING) {
+    private ApprovalResolution writeFinancialSheet(PendingAction action, Instant now) {
+        if (!spreadsheetsEnabled)
+            return new ApprovalResolution(action, ApprovalOutcome.BLOCKED,
+                "A integração de planilhas está desligada; nada foi exportado.");
+        List<UUID> expenseIds = spreadsheetExpenseIds(action.parametersJson());
+        if (expenses.findAllById(expenseIds).size() != expenseIds.size()) {
             updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
             return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now),
-                ApprovalOutcome.STALE, "A tarefa não está mais pendente; nada foi alterado.");
+                ApprovalOutcome.STALE, "Uma ou mais despesas já não estão disponíveis; nada foi exportado.");
         }
-        taskService.complete(taskId);
+        try {
+            var payload = mapper.writeValueAsString(new FinanceSheetSyncJob(action.id(), action.userId(), expenseIds));
+            jobs.enqueue(new JobSubmission("FINANCE.SHEET_SYNC", payload, 3));
+        } catch (Exception failure) {
+            throw new IllegalStateException("Não foi possível enfileirar a exportação financeira.");
+        }
         updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
         return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
-            ApprovalOutcome.EXECUTED, "Tarefa concluída: " + task.description);
+            ApprovalOutcome.EXECUTED, "Exportação aprovada e adicionada à fila; avisarei quando terminar.");
+    }
+
+    private List<UUID> spreadsheetExpenseIds(String parametersJson) {
+        try {
+            JsonNode parameters = mapper.readTree(parametersJson);
+            Set<String> names = new HashSet<>();
+            if (parameters != null && parameters.isObject()) parameters.propertyNames().forEach(names::add);
+            if (parameters == null || !parameters.isObject() || !names.equals(Set.of("expenseIds")))
+                throw new IllegalArgumentException("Parâmetros de exportação inválidos.");
+            JsonNode values = parameters.path("expenseIds");
+            if (!values.isArray() || values.size() == 0 || values.size() > 20)
+                throw new IllegalArgumentException("Quantidade de despesas inválida.");
+            List<UUID> ids = new ArrayList<>();
+            Set<UUID> distinct = new HashSet<>();
+            for (JsonNode value : values) {
+                UUID id = UUID.fromString(value.asString());
+                if (!distinct.add(id)) throw new IllegalArgumentException("Despesa repetida na exportação.");
+                ids.add(id);
+            }
+            return List.copyOf(ids);
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Parâmetros da exportação financeira inválidos.");
+        }
+    }
+
+    public record FinanceSheetSyncJob(UUID actionId, long recipient, List<UUID> expenseIds) {
+        public FinanceSheetSyncJob { expenseIds = List.copyOf(expenseIds); }
+    }
+
+    private ApprovalResolution completeTask(PendingAction action, Instant now) {
+        TaskParameters parameters = taskParameters(action.parametersJson());
+        var current = googleTasks.getTask(parameters.taskId());
+        if (current.status() == IntegrationStatus.DISCONNECTED)
+            return new ApprovalResolution(action, ApprovalOutcome.BLOCKED,
+                "A autorização do Google Tasks está indisponível. Reconecte a conta e aprove novamente antes de o pedido expirar.");
+        if (current.status() == IntegrationStatus.ERROR) {
+            if (current.message().contains("não existe mais")) {
+                updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
+                return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now),
+                    ApprovalOutcome.STALE, "A tarefa não existe mais; nada foi alterado.");
+            }
+            return new ApprovalResolution(action, ApprovalOutcome.RETRYABLE_FAILURE,
+                "Não consegui consultar a tarefa no Google Tasks. Confira a conexão e tente aprovar novamente.");
+        }
+        if (current.value().status() != TaskStatus.PENDING) {
+            updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
+                ApprovalOutcome.EXECUTED, "A tarefa já estava concluída no Google Tasks.");
+        }
+        var completed = googleTasks.completeTask(parameters.taskId());
+        if (completed.status() == IntegrationStatus.DISCONNECTED)
+            return new ApprovalResolution(action, ApprovalOutcome.BLOCKED,
+                "A autorização do Google Tasks está indisponível. Reconecte a conta e aprove novamente antes de o pedido expirar.");
+        if (completed.status() == IntegrationStatus.ERROR)
+            return new ApprovalResolution(action, ApprovalOutcome.RETRYABLE_FAILURE,
+                "Não consegui concluir a tarefa no Google Tasks. Confira a tarefa e tente aprovar novamente.");
+        updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
+        return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
+            ApprovalOutcome.EXECUTED, "Tarefa concluída: " + completed.value().title());
     }
 
     private ApprovalResolution createCalendarEvent(PendingAction action, Instant now) {
@@ -210,18 +284,24 @@ public class ApprovalService {
         return jdbc.query("select * from pending_actions where id = ?", MAPPER, id).stream().findFirst();
     }
 
-    private UUID taskId(String parametersJson) {
+    private TaskParameters taskParameters(String parametersJson) {
         try {
             JsonNode parameters = mapper.readTree(parametersJson);
             var names = new HashSet<String>();
             if (parameters != null && parameters.isObject()) parameters.propertyNames().forEach(names::add);
-            if (parameters == null || !parameters.isObject() || !names.equals(Set.of("taskId")))
+            if (parameters == null || !parameters.isObject() || !names.equals(Set.of("taskId", "taskTitle")))
                 throw new IllegalArgumentException("Parametros de conclusao invalidos.");
-            return UUID.fromString(parameters.path("taskId").asString());
+            String taskId = parameters.path("taskId").asString("");
+            String taskTitle = parameters.path("taskTitle").asString("");
+            if (taskId.isBlank() || taskId.length() > 200 || taskTitle.isBlank() || taskTitle.length() > 500)
+                throw new IllegalArgumentException("Identificador ou título inválido.");
+            return new TaskParameters(taskId, taskTitle);
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Parametros da acao de aprovacao invalidos.");
         }
     }
+
+    public record TaskParameters(String taskId, String taskTitle) {}
 
     private void updateStatus(UUID id, PendingActionStatus status, Instant resolvedAt) {
         int changed = jdbc.update("""

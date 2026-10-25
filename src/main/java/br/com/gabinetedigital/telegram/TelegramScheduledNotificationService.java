@@ -2,7 +2,12 @@ package br.com.gabinetedigital.telegram;
 
 import br.com.gabinetedigital.delivery.DeliveryService;
 import br.com.gabinetedigital.delivery.DeliverySubmission;
+import br.com.gabinetedigital.integration.IntegrationStatus;
+import br.com.gabinetedigital.integration.calendar.CalendarEvent;
+import br.com.gabinetedigital.integration.calendar.CalendarGateway;
+import br.com.gabinetedigital.integration.calendar.CalendarQuery;
 import br.com.gabinetedigital.summary.SummarySnapshot;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
@@ -21,20 +26,29 @@ public class TelegramScheduledNotificationService {
     private final TelegramProperties telegram;
     private final ObjectMapper mapper;
     private final TelegramSummaryFormatter formatter;
+    private final CalendarGateway calendar;
+    private final ZoneId timeZone;
     private final Duration reminderWindow;
     private final Duration summaryWindow;
+    private final Duration calendarReminderWindow;
 
     public TelegramScheduledNotificationService(JdbcTemplate jdbc, DeliveryService deliveries,
             TelegramProperties telegram, ObjectMapper mapper, TelegramSummaryFormatter formatter,
+            CalendarGateway calendar,
             @Value("${app.telegram.reminder-max-lateness:PT1H}") Duration reminderWindow,
-            @Value("${app.telegram.summary-max-lateness:PT6H}") Duration summaryWindow) {
+            @Value("${app.telegram.summary-max-lateness:PT6H}") Duration summaryWindow,
+            @Value("${app.telegram.calendar-reminder-max-lateness:PT3M}") Duration calendarReminderWindow,
+            @Value("${app.reminders.time-zone:America/Sao_Paulo}") String timeZone) {
         this.jdbc = jdbc;
         this.deliveries = deliveries;
         this.telegram = telegram;
         this.mapper = mapper;
         this.formatter = formatter;
+        this.calendar = calendar;
+        this.timeZone = ZoneId.of(timeZone);
         this.reminderWindow = validWindow(reminderWindow);
         this.summaryWindow = validWindow(summaryWindow);
+        this.calendarReminderWindow = validWindow(calendarReminderWindow);
     }
 
     @Transactional
@@ -91,6 +105,32 @@ public class TelegramScheduledNotificationService {
                 }
             }
             record("SUMMARY", summary.id(), recipient, dueAt, summaryWindow, content, now);
+            count++;
+        }
+        return count;
+    }
+
+    /** Reads Calendar near the 30-minute point and stores only an idempotent Telegram delivery receipt. */
+    @Transactional
+    public int enqueueUpcomingCalendarEvents(Instant now) {
+        if (!telegram.enabled()) return 0;
+        String recipient = Long.toString(telegram.requiredAllowedUserId());
+        Instant startsAt = now.plus(Duration.ofMinutes(27));
+        Instant endsAt = now.plus(Duration.ofMinutes(33));
+        var result = calendar.listEvents(new CalendarQuery(startsAt, endsAt, timeZone, java.util.List.of()));
+        if (result.status() != IntegrationStatus.AVAILABLE) return 0;
+        int count = 0;
+        for (CalendarEvent event : result.value()) {
+            if (event.allDay()) continue;
+            Instant dueAt = event.startsAt().minus(Duration.ofMinutes(30));
+            if (dueAt.isAfter(now)) continue;
+            UUID sourceId = UUID.nameUUIDFromBytes((event.calendarId() + ":" + event.id() + ":" + event.startsAt())
+                .getBytes(StandardCharsets.UTF_8));
+            if (alreadyRecorded("CALENDAR_EVENT", sourceId)) continue;
+            String time = event.startsAt().atZone(timeZone).format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"));
+            String content = "⏰ Compromisso em cerca de 30 minutos\n\n"
+                + TelegramSummaryFormatter.clean(event.title(), 300) + "\n📅 " + time;
+            record("CALENDAR_EVENT", sourceId, recipient, dueAt, calendarReminderWindow, content, now);
             count++;
         }
         return count;

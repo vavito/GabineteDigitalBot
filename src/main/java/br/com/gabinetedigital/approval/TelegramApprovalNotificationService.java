@@ -2,16 +2,21 @@ package br.com.gabinetedigital.approval;
 
 import br.com.gabinetedigital.delivery.DeliveryService;
 import br.com.gabinetedigital.delivery.DeliverySubmission;
-import br.com.gabinetedigital.task.TaskRepository;
+import br.com.gabinetedigital.expense.Expense;
+import br.com.gabinetedigital.expense.ExpenseRepository;
 import br.com.gabinetedigital.telegram.TelegramApprovalCallbackData;
 import java.time.ZoneId;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.text.NumberFormat;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /** Creates a durable Telegram message whose buttons identify one immutable pending action. */
@@ -21,14 +26,15 @@ public class TelegramApprovalNotificationService {
     private static final DateTimeFormatter EXPIRY_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
         .withZone(TIME_ZONE);
 
-    private final TaskRepository tasks;
     private final DeliveryService deliveries;
     private final ObjectMapper mapper;
+    private final ExpenseRepository expenses;
 
-    public TelegramApprovalNotificationService(TaskRepository tasks, DeliveryService deliveries, ObjectMapper mapper) {
-        this.tasks = tasks;
+    public TelegramApprovalNotificationService(DeliveryService deliveries,
+                                               ObjectMapper mapper, ExpenseRepository expenses) {
         this.deliveries = deliveries;
         this.mapper = mapper;
+        this.expenses = expenses;
     }
 
     public UUID enqueue(PendingAction action, long chatId) {
@@ -38,6 +44,7 @@ public class TelegramApprovalNotificationService {
         String content = switch (action.actionName()) {
             case "completeTask" -> taskApprovalText(action);
             case "createCalendarEvent" -> calendarApprovalText(action);
+            case "writeFinancialSheet" -> financialSheetText(action);
             default -> throw new IllegalArgumentException("Operacao sem mensagem de aprovacao Telegram.");
         };
         List<Map<String, String>> buttons = List.of(
@@ -51,9 +58,7 @@ public class TelegramApprovalNotificationService {
     }
 
     private String taskApprovalText(PendingAction action) {
-        UUID taskId = taskId(action.parametersJson());
-        var task = tasks.findById(taskId).orElseThrow(() -> new IllegalStateException("Tarefa da proposta nao encontrada."));
-        String description = safeText(task.description, 1200);
+        String description = safeText(taskParameters(action.parametersJson()).taskTitle(), 1200);
         return "Solicitação de aprovação\n\nConcluir tarefa:\n“" + description + "”\n\n"
             + "A tarefa só será concluída se você tocar em Aprovar. A solicitação expira em "
             + EXPIRY_FORMAT.format(action.expiresAt()) + " (horário de São Paulo).";
@@ -87,10 +92,40 @@ public class TelegramApprovalNotificationService {
         }
     }
 
-    private UUID taskId(String parametersJson) {
+    private String financialSheetText(PendingAction action) {
         try {
-            var parameters = mapper.readTree(parametersJson);
-            return UUID.fromString(parameters.path("taskId").asString());
+            JsonNode parameters = mapper.readTree(action.parametersJson());
+            JsonNode ids = parameters.path("expenseIds");
+            if (!ids.isArray() || ids.isEmpty() || ids.size() > 20)
+                throw new IllegalArgumentException("Lista de despesas inválida.");
+            List<UUID> expenseIds = new ArrayList<>();
+            for (JsonNode id : ids) expenseIds.add(UUID.fromString(id.asString()));
+            List<Expense> rows = expenses.findAllById(expenseIds);
+            if (rows.size() != expenseIds.size())
+                throw new IllegalStateException("As despesas da proposta não estão disponíveis.");
+            NumberFormat currency = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR"));
+            StringBuilder text = new StringBuilder("Solicitação de aprovação\n\nExportar para a planilha Google:");
+            for (Expense expense : rows) {
+                text.append("\n• ").append(expense.occurredOn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+                    .append(" · ").append(currency.format(expense.amount))
+                    .append(" · ").append(safeText(expense.category, 60))
+                    .append(" · ").append(safeText(expense.description, 100));
+            }
+            text.append("\n\nA planilha será criada na conta Google conectada se ainda não existir. "
+                + "Cada categoria terá uma aba. A exportação só acontece ao tocar em Aprovar. A solicitação expira em ")
+                .append(EXPIRY_FORMAT.format(action.expiresAt())).append(" (horário de São Paulo).");
+            return text.toString();
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Parâmetros da proposta de exportação inválidos.");
+        }
+    }
+
+    private ApprovalService.TaskParameters taskParameters(String parametersJson) {
+        try {
+            ApprovalService.TaskParameters parameters = mapper.readValue(parametersJson, ApprovalService.TaskParameters.class);
+            if (parameters.taskId() == null || parameters.taskTitle() == null)
+                throw new IllegalArgumentException("Dados incompletos.");
+            return parameters;
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Parametros da aprovacao invalidos.");
         }

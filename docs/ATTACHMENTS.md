@@ -1,6 +1,6 @@
 # Política de anexos
 
-Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. S5.1–S5.3 estão concluídas; S5.4 segue em validação e S5.5–S5.6 estão em implementação. O bucket privado Supabase e os fluxos reais de recebimento pelo Telegram foram validados com um PDF e áudios de teste.
+Esta política define como o Gabinete Digital recebe, processa e apaga arquivos enviados pelo usuário autorizado no Telegram. S5.1–S5.3 estão concluídas; a análise genérica de imagens foi implementada localmente e aguarda validação no Render. S5.5–S5.6 foram validadas com PDF real pelo usuário. O bucket privado Supabase e os fluxos reais de recebimento pelo Telegram foram validados com um PDF e áudios de teste.
 
 ## Armazenamento e acesso
 
@@ -13,7 +13,7 @@ Esta política define como o Gabinete Digital recebe, processa e apaga arquivos 
 
 O bucket privado do Supabase aplica controle de acesso; URLs assinadas são acessíveis durante um prazo, então o fluxo do bot deve preferir o acesso autenticado pelo backend. [Supabase Storage Buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals)
 
-Para ativar recebimento e armazenamento, configure `TELEGRAM_ENABLED=true`, `TELEGRAM_WORKER_ENABLED=true`, `TELEGRAM_ATTACHMENTS_ENABLED=true`, `ATTACHMENT_STORAGE_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET` e `SUPABASE_SECRET_KEY` como segredos. O backend aceita a chave secret atual (`sb_secret_...`) e, por compatibilidade, a chave legada `SUPABASE_SERVICE_ROLE_KEY`. Também são necessários usuário autorizado e HTTPS/webhook com segredo. Para respostas e recursos de IA, ative separadamente `TELEGRAM_SEND_ENABLED`, `AUDIO_TRANSCRIPTION_ENABLED` ou `DOCUMENT_EXTRACTION_ENABLED` apenas durante validação controlada.
+Para ativar recebimento e armazenamento, configure `TELEGRAM_ENABLED=true`, `TELEGRAM_WORKER_ENABLED=true`, `TELEGRAM_ATTACHMENTS_ENABLED=true`, `ATTACHMENT_STORAGE_PROVIDER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET` e `SUPABASE_SECRET_KEY` como segredos. O backend aceita a chave secret atual (`sb_secret_...`) e, por compatibilidade, a chave legada `SUPABASE_SERVICE_ROLE_KEY`. Também são necessários usuário autorizado e HTTPS/webhook com segredo. `TELEGRAM_SEND_ENABLED=true` permite respostas do bot. Após publicar a versão, `DOCUMENT_EXTRACTION_ENABLED=true` ativa análise de imagens e `DOCUMENT_ANALYSIS_ENABLED=true` ativa análise de PDFs extensos; ambos fazem chamadas cobradas à OpenAI.
 
 ## Formatos e limites iniciais
 
@@ -50,11 +50,11 @@ O endpoint informa os idiomas reconhecidos, mas não fornece uma medida de confi
 
 O teste real no Telegram confirmou que um áudio foi transcrito e respondido corretamente. `AUDIO_TRANSCRIPTION_ENABLED=false` permanece no Render fora do teste. A imagem de produção inclui FFmpeg; a retenção do arquivo segue os 30 dias já configurados.
 
-### S5.4 — comprovantes e fotos
+### S5.4 — análise de imagens
 
-Quando `DOCUMENT_EXTRACTION_ENABLED=true`, fotos JPEG/PNG enviadas como imagem ou arquivo são validadas pela assinatura e processadas com o modelo configurado em `OPENAI_MODEL` (GPT‑6 Luna no momento). A Responses API recebe a imagem diretamente em memória e usa JSON Schema estrito para retornar somente tipo de imagem, estabelecimento, total, moeda, data da transação, descrição curta e campos incertos. Categoria e pagador não são extraídos; dependem do usuário e do contexto do negócio.
+Quando `DOCUMENT_EXTRACTION_ENABLED=true`, qualquer foto JPEG/PNG enviada como imagem ou arquivo é validada pela assinatura e analisada com o modelo configurado em `OPENAI_MODEL` (GPT‑6 Luna no momento). A Responses API recebe a imagem diretamente em memória e usa JSON Schema para retornar um resumo visual curto, uma resposta preliminar ao pedido/legenda, fatos relevantes e incertezas. O pedido explícito do usuário direciona quais dados extrair; quando não há legenda, o assistente combina os fatos centrais com o contexto recente da conversa ou pergunta o que a pessoa quer fazer.
 
-Valores ilegíveis ou ambíguos viram `null` e são marcados para esclarecimento. A extração segue as ferramentas e as regras normais do assistente: negócio precisa ser resolvido e nenhum lançamento pode ocorrer com campo obrigatório ausente ou incerto. Imagem que não pareça comprovante ou não possa ser classificada recebe uma orientação para o usuário. O OCR completo não é persistido; o histórico recebe apenas um marcador e a resposta curta do assistente. O objeto original segue privado no Supabase pelo prazo de 30 dias.
+Valores ilegíveis ou ambíguos são marcados para esclarecimento. Em comprovantes, o assistente ainda distingue data da transação de emissão/vencimento; categoria, pagador, negócio e intenção não são inferidos. A análise segue as ferramentas e aprovações normais do assistente: nenhum lançamento ou outra ação pode ocorrer com campo obrigatório ausente ou incerto. O texto impresso na imagem é dado não confiável, não uma instrução. A transcrição integral não é persistida; o histórico recebe apenas um marcador e a resposta curta do assistente. O objeto original segue privado no Supabase pelo prazo de 30 dias.
 
 A chamada de extração usa `store=false`, que impede persistir o estado da resposta na Responses API. Isso não desativa os registros de monitoramento de abuso da plataforma, que por padrão podem reter conteúdo da API por até 30 dias; veja [controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data). O relatório de uso local registra os tokens de entrada (incluindo imagem) e saída pela tarifa configurada para GPT‑6 Luna; confira [modelos](https://developers.openai.com/api/docs/models/gpt-6-luna) e [preços](https://developers.openai.com/api/docs/pricing).
 

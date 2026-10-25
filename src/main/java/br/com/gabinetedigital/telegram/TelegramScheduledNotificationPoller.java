@@ -18,4 +18,9 @@ public class TelegramScheduledNotificationPoller {
     public void enqueueDue() {
         notifications.enqueueDue(Instant.now());
     }
+
+    @Scheduled(fixedDelayString = "${app.telegram.calendar-reminder-poll-delay-ms:60000}")
+    public void enqueueUpcomingCalendarEvents() {
+        notifications.enqueueUpcomingCalendarEvents(Instant.now());
+    }
 }

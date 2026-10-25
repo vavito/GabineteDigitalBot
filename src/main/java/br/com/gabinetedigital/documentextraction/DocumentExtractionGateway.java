@@ -2,7 +2,7 @@ package br.com.gabinetedigital.documentextraction;
 
 import java.util.UUID;
 
-/** Extracts only the short, structured fields needed to interpret a receipt image. */
+/** Extracts concise, context-relevant findings from any supported image. */
 public interface DocumentExtractionGateway {
-    ReceiptExtractionResult extract(UUID requestId, byte[] image, String mimeType);
+    ImageAnalysisResult analyze(UUID requestId, byte[] image, String mimeType, String userContext);
 }

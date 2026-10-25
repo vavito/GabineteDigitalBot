@@ -3,12 +3,15 @@ package br.com.gabinetedigital.ai;
 import br.com.gabinetedigital.approval.ApprovalService;
 import br.com.gabinetedigital.business.*;
 import br.com.gabinetedigital.expense.*;
+import br.com.gabinetedigital.finance.ExpenseMetricsService;
 import br.com.gabinetedigital.integration.IntegrationResult;
 import br.com.gabinetedigital.integration.calendar.CalendarGateway;
 import br.com.gabinetedigital.integration.calendar.CalendarQuery;
 import br.com.gabinetedigital.integration.calendar.CreateCalendarEventCommand;
 import br.com.gabinetedigital.integration.gmail.GmailGateway;
 import br.com.gabinetedigital.integration.gmail.GmailQuery;
+import br.com.gabinetedigital.integration.tasks.GoogleTaskRecord;
+import br.com.gabinetedigital.integration.tasks.GoogleTasksGateway;
 import br.com.gabinetedigital.task.*;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.*;
@@ -29,7 +32,14 @@ public class ToolRegistry {
     public record Result(String name, boolean success, String message, Object data) {}
     record BusinessQuery(@NotNull UUID businessId) {}
     record TaskQuery(@NotNull TaskStatus status) {}
-    record CompleteTaskQuery(@NotNull UUID taskId) {}
+    record CreateGoogleTaskQuery(UUID businessId, @NotBlank @Size(max=500) String description,
+                                 @NotNull Priority priority, String dueDate,
+                                 @Size(max=5000) String notes) {}
+    record CompleteTaskQuery(@NotBlank @Size(max=200) String taskId) {}
+    record ExpenseMetricsQuery(@NotBlank @Size(max=10) String fromDate,
+                               @NotBlank @Size(max=10) String throughDate,
+                               String businessId) {}
+    record WriteFinancialSheetQuery(@NotNull @Size(min=1,max=20) List<@NotBlank @Size(max=36) String> expenseIds) {}
     record ResolveBusinessQuery(@NotBlank @Size(max=120) String reference,FinancialContext financialContext) {}
     record CalendarEventsQuery(@NotBlank @Size(max=40) String startsAt,
                                @NotBlank @Size(max=40) String endsAt,
@@ -48,8 +58,8 @@ public class ToolRegistry {
     private final BusinessService businesses;
     private final ExpenseRepository expenses;
     private final ExpenseService expenseService;
-    private final TaskRepository tasks;
-    private final TaskService taskService;
+    private final ExpenseMetricsService expenseMetrics;
+    private final GoogleTasksGateway googleTasks;
     private final CalendarGateway calendar;
     private final GmailGateway gmail;
     private final ApprovalService approvals;
@@ -57,17 +67,24 @@ public class ToolRegistry {
     private final List<Map<String,Object>> definitions;
     private final Map<String,Set<String>> fields = new LinkedHashMap<>();
     private final ZoneId defaultTimeZone;
+    private final boolean spreadsheetsEnabled;
+    private final boolean googleTasksEnabled;
 
     @SuppressWarnings("unchecked")
     public ToolRegistry(ObjectMapper mapper, Validator validator, BusinessService businesses,
                         ExpenseRepository expenses, ExpenseService expenseService,
-                        TaskRepository tasks, TaskService taskService, ActionPolicyCatalog policies,
+                        GoogleTasksGateway googleTasks, ActionPolicyCatalog policies,
                         ApprovalService approvals, CalendarGateway calendar, GmailGateway gmail,
-                        @org.springframework.beans.factory.annotation.Value("${app.reminders.time-zone:America/Sao_Paulo}") String defaultTimeZone) throws Exception {
+                        ExpenseMetricsService expenseMetrics,
+                        @org.springframework.beans.factory.annotation.Value("${app.reminders.time-zone:America/Sao_Paulo}") String defaultTimeZone,
+                        @org.springframework.beans.factory.annotation.Value("${app.google.spreadsheets.enabled:false}") boolean spreadsheetsEnabled,
+                        @org.springframework.beans.factory.annotation.Value("${app.google.tasks.enabled:false}") boolean googleTasksEnabled) throws Exception {
         this.mapper=mapper; this.validator=validator; this.businesses=businesses;
-        this.expenses=expenses; this.expenseService=expenseService; this.tasks=tasks; this.taskService=taskService;
+        this.expenses=expenses; this.expenseService=expenseService; this.googleTasks=googleTasks;
         this.policies=policies; this.approvals=approvals;
         this.calendar=calendar; this.gmail=gmail; this.defaultTimeZone=ZoneId.of(defaultTimeZone);
+        this.expenseMetrics=expenseMetrics; this.spreadsheetsEnabled=spreadsheetsEnabled;
+        this.googleTasksEnabled=googleTasksEnabled;
         var resource=new ClassPathResource("ai/tools-v1.json");
         var root=mapper.readTree(resource.getContentAsString(StandardCharsets.UTF_8));
         var definitions=new ArrayList<Map<String,Object>>();
@@ -87,9 +104,13 @@ public class ToolRegistry {
     /** Direct API calls have no verified Telegram identity and therefore receive no approval tools. */
     public List<Map<String,Object>> definitions() { return definitions(0); }
     public List<Map<String,Object>> definitions(long userId) {
-        if (userId > 0) return definitions;
-        return definitions.stream().filter(definition -> policies.require((String)definition.get("name")).autonomy()
-            != ActionAutonomy.REQUIRES_APPROVAL).toList();
+        return definitions.stream()
+            .filter(definition -> spreadsheetsEnabled || !"writeFinancialSheet".equals(definition.get("name")))
+            .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
+                .contains(definition.get("name")))
+            .filter(definition -> userId > 0 || policies.require((String)definition.get("name")).autonomy()
+                != ActionAutonomy.REQUIRES_APPROVAL)
+            .toList();
     }
     public boolean isWrite(String name) {
         return policies.find(name).map(policy -> policy.autonomy()!=ActionAutonomy.READ_ONLY).orElse(false);
@@ -102,6 +123,8 @@ public class ToolRegistry {
 
     public Result execute(UUID requestId, LlmGateway.ToolCall call, long userId) {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
+        if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
+            return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
         var policy=policies.require(call.name());
         try {
             if (call.arguments().length()>12000) return failure(call.name(),"Argumentos excedem o limite.");
@@ -118,13 +141,25 @@ public class ToolRegistry {
                 String parameters;
                 if ("completeTask".equals(call.name())) {
                     var query=validated(args,CompleteTaskQuery.class);
-                    var task=tasks.findById(query.taskId()).orElseThrow();
-                    if (task.status!=TaskStatus.PENDING)
+                    IntegrationResult<GoogleTaskRecord> lookup=googleTasks.getTask(query.taskId());
+                    if (lookup.status()!=br.com.gabinetedigital.integration.IntegrationStatus.AVAILABLE)
+                        return failure(call.name(),lookup.message());
+                    GoogleTaskRecord task=lookup.value();
+                    if (task.status()!=TaskStatus.PENDING)
                         return failure(call.name(),"A tarefa nao esta pendente e nao foi proposta para conclusao.");
-                    parameters=mapper.writeValueAsString(Map.of("taskId",query.taskId().toString()));
+                    parameters=mapper.writeValueAsString(Map.of("taskId",task.id(),"taskTitle",task.title()));
                 } else if ("createCalendarEvent".equals(call.name())) {
                     CalendarEventInput input=normalizeCalendarEvent(validated(args,CalendarEventInput.class));
                     parameters=mapper.writeValueAsString(input);
+                } else if ("writeFinancialSheet".equals(call.name())) {
+                    if (!spreadsheetsEnabled) return failure(call.name(),"A integração financeira com planilhas ainda está desligada.");
+                    var query=validated(args,WriteFinancialSheetQuery.class);
+                    List<UUID> ids=query.expenseIds().stream().map(UUID::fromString).distinct().toList();
+                    if (ids.size()!=query.expenseIds().size())
+                        return failure(call.name(),"O mesmo lançamento foi informado mais de uma vez.");
+                    if (expenses.findAllById(ids).size()!=ids.size())
+                        return failure(call.name(),"Uma ou mais despesas não foram encontradas; nada foi enviado.");
+                    parameters=mapper.writeValueAsString(Map.of("expenseIds",ids.stream().map(UUID::toString).toList()));
                 } else {
                     return failure(call.name(),"Esta ação ainda não possui executor disponível.");
                 }
@@ -142,18 +177,28 @@ public class ToolRegistry {
                     yield expenseService.create(dto);
                 }
                 case "createTask" -> {
-                    var object=(tools.jackson.databind.node.ObjectNode)args.deepCopy();
-                    object.put("requestId",operationId.toString());
-                    yield taskService.create(validated(object,CreateTask.class));
+                    CreateGoogleTaskQuery query=validated(args,CreateGoogleTaskQuery.class);
+                    String notes=taskNotes(query);
+                    LocalDate dueDate=query.dueDate()==null || query.dueDate().isBlank()
+                        ? null : LocalDate.parse(query.dueDate());
+                    yield googleTasks.createTask(query.description().strip(),notes,dueDate);
                 }
                 case "listBusinesses" -> businesses.list(0);
                 case "resolveBusiness" -> {
                     var query=validated(args,ResolveBusinessQuery.class);
                     yield businesses.resolve(query.reference(),query.financialContext());
                 }
-                case "listTasks" -> tasks.findByStatus(validated(args,TaskQuery.class).status(),PageRequest.of(0,50,Sort.by("id"))).getContent();
+                case "listTasks" -> googleTasks.listTasks(validated(args,TaskQuery.class).status(),50);
                 case "listExpenses" -> expenses.findByBusinessId(validated(args,BusinessQuery.class).businessId(),
                     PageRequest.of(0,50,Sort.by("occurredOn").descending().and(Sort.by("id")))).getContent();
+                case "getExpenseMetrics" -> {
+                    ExpenseMetricsQuery query=validated(args,ExpenseMetricsQuery.class);
+                    LocalDate from=LocalDate.parse(query.fromDate());
+                    LocalDate through=LocalDate.parse(query.throughDate());
+                    UUID businessId=query.businessId()==null || query.businessId().isBlank()
+                        ? null : UUID.fromString(query.businessId());
+                    yield expenseMetrics.summarize(from,through,businessId);
+                }
                 case "getCalendarEvents" -> {
                     CalendarEventsQuery query=validated(args,CalendarEventsQuery.class);
                     Instant startsAt=OffsetDateTime.parse(query.startsAt()).toInstant();
@@ -179,6 +224,8 @@ public class ToolRegistry {
             }
             if(result instanceof BusinessResolution resolution)
                 return new Result(call.name(),resolution.status()==BusinessResolution.Status.RESOLVED,resolution.explanation(),resolution);
+            if(result instanceof br.com.gabinetedigital.finance.ExpenseMetrics)
+                return new Result(call.name(),true,"Balanço calculado sobre as despesas registradas no app.",result);
             return new Result(call.name(),true,isWrite(call.name())?"Registro salvo no banco local.":"Consulta realizada; limite de 50 registros.",result);
         } catch (NoSuchElementException ex) {
             return failure(call.name(),"Negocio ou registro nao encontrado. Consulte os negocios e esclareca a referencia.");
@@ -206,6 +253,19 @@ public class ToolRegistry {
         }
         LocalDate.parse(input.allDayDate());
         return new CalendarEventInput(input.title().strip(),input.description(),null,null,input.allDayDate(),zone.getId());
+    }
+    private String taskNotes(CreateGoogleTaskQuery query) {
+        var notes=new ArrayList<String>();
+        notes.add("Prioridade: "+query.priority().name());
+        if(query.businessId()!=null) {
+            BusinessResolution resolution=businesses.resolve(query.businessId().toString(),null);
+            if(resolution.status()!=BusinessResolution.Status.RESOLVED)
+                throw new NoSuchElementException("Negocio nao encontrado.");
+            BusinessView business=resolution.candidates().getFirst();
+            notes.add("Negócio: "+business.name()+" ("+business.financialContext()+")");
+        }
+        if(query.notes()!=null&&!query.notes().isBlank()) notes.add(query.notes().strip());
+        return String.join("\n",notes);
     }
     private <T> T validated(JsonNode node,Class<T> type) {
         var value=mapper.treeToValue(node,type);

@@ -1,8 +1,8 @@
 # Lembretes e resumo no Telegram — S4.6
 
-O produtor de notificações consulta lembretes vencidos e resumos já compostos, em lotes de até 20 de cada tipo. Para cada origem, grava uma única linha em `telegram_scheduled_notifications` e, se ainda estiver na janela permitida, uma entrega em `deliveries`. As duas gravações participam da mesma transação. O sender Telegram existente envia a mensagem e registra o recibo do provedor.
+O produtor de notificações consulta lembretes vencidos e resumos já compostos, em lotes de até 20 de cada tipo. Um segundo agendador consulta o Google Calendar a cada minuto perto do marco de 30 minutos antes de eventos com horário. Para cada origem, grava uma única linha em `telegram_scheduled_notifications` e, se ainda estiver na janela permitida, uma entrega em `deliveries`. As duas gravações participam da mesma transação. O sender Telegram existente envia a mensagem e registra o recibo do provedor.
 
-O texto é formatado pelo backend, sem uma nova chamada à LLM. O resumo usa o snapshot persistido: tarefas, despesas e lembretes locais podem estar disponíveis; integrações externas desconectadas ou com falha aparecem como tal. Não é uma nova consulta ao Gmail, Agenda, planilhas ou Projuris.
+O texto é formatado pelo backend, sem uma nova chamada à LLM. O resumo usa o snapshot persistido: tarefas do Google Tasks, eventos da Agenda, despesas e lembretes aparecem conforme as fontes conectadas. Os eventos do Calendar são lidos direto do Google; o banco guarda apenas o recibo do aviso para evitar duplicação. Eventos de dia inteiro não recebem alerta de 30 minutos. Se o serviço ficar indisponível além da janela de atraso, o alerta pode ser perdido.
 
 ## Ativação
 
@@ -30,6 +30,8 @@ Estes valores permitem testar a implementação e ainda precisam ser validados c
 | --- | --- | --- |
 | `TELEGRAM_REMINDER_MAX_LATENESS` | `PT1H` | Recuperar o lembrete até uma hora após o horário agendado |
 | `TELEGRAM_SUMMARY_MAX_LATENESS` | `PT6H` | Recuperar o resumo entre 07h e antes de 13h da respectiva data local |
+| `TELEGRAM_CALENDAR_REMINDER_MAX_LATENESS` | `PT3M` | Janela de atraso do aviso enviado perto de 30 minutos antes do evento |
+| `TELEGRAM_CALENDAR_REMINDER_POLL_DELAY_MS` | `60000` | Intervalo de consulta da Agenda para eventos próximos do marco de 30 minutos |
 
 As janelas aceitam duração ISO 8601 positiva de até sete dias. O instante exato do vencimento já é considerado expirado. A validade é baseada no horário original, inclusive em uma tentativa posterior, e não se renova após reinício.
 

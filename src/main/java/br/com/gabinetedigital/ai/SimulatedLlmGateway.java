@@ -50,7 +50,8 @@ public final class SimulatedLlmGateway implements LlmGateway {
                     } else if (pending!=null && content.startsWith("complemento ")) {
                         merge(pending,content.substring(12));
                     }
-                } else if ("assistant".equals(item.get("role")) && content.contains("Registro salvo no banco local.")) {
+                } else if ("assistant".equals(item.get("role")) && (content.contains("Despesa registrada")
+                    || content.contains("Tarefa criada no Google Tasks"))) {
                     saved=true;
                 }
             }

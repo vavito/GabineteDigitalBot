@@ -50,7 +50,7 @@
   {
     "type": "function",
     "name": "createTask",
-    "description": "Cria uma tarefa local. Pergunte pela prioridade se nao informada.",
+    "description": "Cria uma tarefa na lista padrão do Google Tasks. O prazo é uma data, sem horário. Pergunte pela prioridade se não informada.",
     "strict": true,
     "parameters": {
       "type": "object",
@@ -73,19 +73,24 @@
             "HIGH"
           ]
         },
-        "dueAt": {
+        "dueDate": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Instante ISO com offset ou null"
+          "description": "A data limite YYYY-MM-DD, ou null. Google Tasks não armazena horário no prazo."
+        },
+        "notes": {
+          "type": ["string", "null"],
+          "description": "Detalhes adicionais da tarefa ou null"
         }
       },
       "required": [
         "businessId",
         "description",
         "priority",
-        "dueAt"
+        "dueDate",
+        "notes"
       ],
       "additionalProperties": false
     }
@@ -120,7 +125,7 @@
   {
     "type": "function",
     "name": "listTasks",
-    "description": "Lista ate 50 tarefas por status.",
+    "description": "Lista até 50 tarefas na lista padrão do Google Tasks por status.",
     "strict": true,
     "parameters": {
       "type": "object",
@@ -159,13 +164,29 @@
   },
   {
     "type": "function",
-    "name": "completeTask",
-    "description": "Solicita a conclusao de uma tarefa. A tarefa so sera concluida depois de aprovacao explicita do usuario no Telegram.",
+    "name": "getExpenseMetrics",
+    "description": "Calcula no backend o total, a média e as despesas agrupadas por negócio e categoria dentro do período informado. Considera apenas despesas já registradas no app; não representa receitas, saldo bancário ou dados da planilha pessoal.",
     "strict": true,
     "parameters": {
       "type": "object",
       "properties": {
-        "taskId": { "type": "string", "description": "UUID da tarefa obtido em listTasks" }
+        "fromDate": { "type": "string", "description": "Data inicial inclusiva no formato YYYY-MM-DD" },
+        "throughDate": { "type": "string", "description": "Data final inclusiva no formato YYYY-MM-DD" },
+        "businessId": { "type": ["string", "null"], "description": "UUID do negócio ou null para todos" }
+      },
+      "required": ["fromDate", "throughDate", "businessId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "completeTask",
+    "description": "Solicita a conclusão de uma tarefa do Google Tasks. Ela só será concluída depois de aprovação explícita no Telegram.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "description": "ID da tarefa obtido em listTasks" }
       },
       "required": ["taskId"],
       "additionalProperties": false
@@ -219,6 +240,25 @@
         "timeZone": { "type": ["string", "null"], "description": "Fuso IANA para evento com horário; null usa America/Sao_Paulo" }
       },
       "required": ["title", "description", "startsAt", "endsAt", "allDayDate", "timeZone"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "writeFinancialSheet",
+    "description": "Propõe exportar de 1 a 20 despesas já registradas para a planilha Google. Use os UUIDs retornados pelas ferramentas de despesas. A planilha é criada na conta Google conectada se ainda não existir. A exportação só ocorre após aprovação explícita pelo botão do Telegram.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expenseIds": {
+          "type": "array",
+          "items": { "type": "string", "description": "UUID da despesa" },
+          "minItems": 1,
+          "maxItems": 20
+        }
+      },
+      "required": ["expenseIds"],
       "additionalProperties": false
     }
   }

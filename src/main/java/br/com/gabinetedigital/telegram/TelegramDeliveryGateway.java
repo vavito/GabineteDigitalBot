@@ -53,7 +53,7 @@ public class TelegramDeliveryGateway implements DeliveryGateway, TelegramCallbac
         if (!"TELEGRAM".equalsIgnoreCase(message.channel()))
             throw new DeliveryFailure(DeliveryFailure.Certainty.PERMANENT,
                 "O transporte Telegram aceita somente entregas do canal TELEGRAM.");
-        List<String> chunks = split(message.content());
+        List<String> chunks = split(TelegramTextFormatter.plainText(message.content()));
         List<Long> messageIds = new ArrayList<>(chunks.size());
         for (int index = 0; index < chunks.size(); index++) {
             String markup = index == chunks.size() - 1 ? message.replyMarkupJson() : null;

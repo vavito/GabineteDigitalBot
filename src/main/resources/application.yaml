@@ -62,6 +62,11 @@ app:
       encryption-key-base64: ${GOOGLE_OAUTH_ENCRYPTION_KEY:}
       allowed-email: ${GOOGLE_OAUTH_ALLOWED_EMAIL:}
       state-ttl-seconds: ${GOOGLE_OAUTH_STATE_TTL_SECONDS:600}
+    spreadsheets:
+      enabled: ${GOOGLE_SHEETS_ENABLED:false}
+      worker-delay-ms: ${GOOGLE_SHEETS_WORKER_DELAY_MS:5000}
+    tasks:
+      enabled: ${GOOGLE_TASKS_ENABLED:false}
   approval:
     ttl: ${APPROVAL_TTL:PT15M}
   reminders:
@@ -75,6 +80,8 @@ app:
     notification-delay-ms: ${TELEGRAM_NOTIFICATION_DELAY_MS:5000}
     reminder-max-lateness: ${TELEGRAM_REMINDER_MAX_LATENESS:PT1H}
     summary-max-lateness: ${TELEGRAM_SUMMARY_MAX_LATENESS:PT6H}
+    calendar-reminder-max-lateness: ${TELEGRAM_CALENDAR_REMINDER_MAX_LATENESS:PT3M}
+    calendar-reminder-poll-delay-ms: ${TELEGRAM_CALENDAR_REMINDER_POLL_DELAY_MS:60000}
     enabled: ${TELEGRAM_ENABLED:false}
     worker-enabled: ${TELEGRAM_WORKER_ENABLED:false}
     worker-delay-ms: ${TELEGRAM_WORKER_DELAY_MS:1000}

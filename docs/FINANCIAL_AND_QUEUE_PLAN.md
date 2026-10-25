@@ -1,0 +1,84 @@
+# Plano financeiro e de processamento agendado
+
+## Objetivo
+
+Permitir que o usuário registre e consulte movimentações financeiras por linguagem natural, peça a gravação dos dados na planilha e receba balanços com métricas gerais. Usar a fila persistente existente para executar sincronizações e mensagens agendadas sem perder trabalhos após reinícios.
+
+## Ponto de partida no código
+
+- O domínio atual registra e lista **despesas** no PostgreSQL, separadas por negócio.
+- Não há planilha financeira de negócios existente para integrar. O app criará uma planilha própria na conta Google autorizada do cliente: `Resumo`, `Categorias` e uma aba dinâmica por categoria.
+- A planilha pessoal `Controle_Financeiro_LG.xlsx` é separada e ainda precisa ser mapeada antes de entrar nos balanços.
+- A fila `background_jobs`, os workers, o agendamento diário de `summary` às 07h (`America/Sao_Paulo`) e o pipeline de notificações/entregas do Telegram já têm uma base implementada. A ativação automática no Render e as políticas finais de atraso/ciência ainda dependem de validação.
+- O cálculo financeiro deve ser determinístico no backend. A LLM interpreta o pedido e ajuda a coletar campos faltantes; não calcula saldos nem grava diretamente em SQL.
+
+## Proposta para a primeira entrega
+
+1. **Livro financeiro do app:** PostgreSQL será a fonte canônica das novas movimentações de negócios, com identificadores estáveis e histórico de origem. Isso permite consultar saldos sem depender de uma chamada à planilha.
+2. **Planilha de negócios:** criar a planilha na conta conectada após consentimento para `drive.file`; manter abas `Resumo`, `Categorias` e uma por categoria usada. A aba `Categorias` guarda o nome e a aba correspondente. Cada aba de categoria terá o mesmo cabeçalho e um ID estável do lançamento para reconhecer repetições.
+3. **Finanças pessoais:** manter a planilha pessoal separada. Só importar ou combinar dados depois de mapear abas, colunas e fórmulas com o cliente.
+4. **Separação:** cada movimentação pertence à pessoa física, ao escritório ou a um negócio específico. Não consolidar valores de contextos diferentes sem um filtro explícito.
+5. **Registro:** aceitar texto, áudio e dados extraídos de comprovantes. Pedir esclarecimento quando valor, data, negócio ou natureza não puderem ser determinados com segurança. Uma operação repetida do Telegram não pode criar dois lançamentos.
+6. **Planilha sob pedido:** só iniciar a sincronização após comando explícito e aprovação no botão do Telegram. A ferramenta envia somente os IDs exatos das despesas selecionadas; não altera nem apaga linhas.
+
+## Fatia implementada localmente
+
+- O primeiro corte cobre somente despesas em BRL que já estão no PostgreSQL. O PostgreSQL continua sendo a fonte canônica; a planilha é uma cópia de consulta, criada no primeiro envio aprovado.
+- O livro Google tem as abas `Resumo` e `Categorias`; cada categoria exportada ganha sua própria aba na navegação inferior. Categorias são descobertas dos lançamentos existentes, sem impor uma lista fixa antes de o cliente confirmar as categorias oficiais.
+- `Resumo` exibe total, quantidade e média das despesas que já foram exportadas para o período, além de agrupamentos por negócio e categoria. Na planilha, o período é o mês atual até a data da exportação; na consulta conversacional, o usuário pode pedir outro período. O conteúdo informa que não inclui receitas, saldo bancário, dívidas nem a planilha pessoal.
+- A exportação pede aprovação explícita por botão no Telegram e usa a fila persistente já existente. O UUID do lançamento é gravado na planilha e conferido antes de anexar novamente para evitar duplicação em retentativas.
+- As métricas são somadas no backend; a LLM interpreta a solicitação e apresenta os resultados. Elas representam apenas o que foi lançado no app e não podem ser chamadas de balanço patrimonial ou saldo disponível.
+- A implementação ainda está local. O Render segue com `GOOGLE_SHEETS_ENABLED=false`. Para validar com o cliente, implantar a migração V20, habilitar a Sheets API, reconectar o Google para conceder `drive.file`, habilitar a flag e aprovar uma exportação controlada.
+
+### Dados mínimos a fechar antes de codificar o esquema
+
+- Natureza: despesa, receita e, se necessário, transferência/rateio.
+- Valor, moeda, data da movimentação, descrição, categoria, conta e contraparte.
+- Contexto dono do lançamento: pessoa física, escritório ou negócio; negócio/caso/imóvel quando aplicável.
+- Vínculo com comprovante e identificador de origem para deduplicação.
+- Para rateio com sócia: regra e vínculo entre as partes, evitando contar o mesmo dinheiro duas vezes no consolidado.
+
+### Balanço inicial
+
+Com os registros disponíveis, oferecer totais de receitas, despesas e saldo líquido por período, contexto/negócio, categoria e conta. Comparações entre períodos podem vir em seguida. Honorários por caso, recebíveis de imóveis, dívidas, patrimônio líquido e valores futuros só entram quando suas regras e dados forem mapeados; não devem ser inferidos como saldo disponível. Transferências e rateios precisam de tratamento explícito para não duplicar entradas/saídas.
+
+Toda métrica deve mostrar o período e o escopo usados e distinguir resultado completo de resultado parcial. Se a planilha pessoal ou outra fonte estiver indisponível, informar isso em vez de somar dados incompletos como se fossem o total geral.
+
+## Fluxo da fila e dos envios
+
+Usar o pipeline atual, sem criar uma segunda fila:
+
+1. **Agendador:** identifica que um resumo ou tarefa recorrente venceu e cria/encontra um trabalho com chave única por origem e período. O resumo diário às 07h já tem esse fluxo implementado.
+2. **PostgreSQL:** persiste o trabalho e seu horário de execução. Reservas com lease permitem recuperação após reinício; tentativas são limitadas.
+3. **Worker por tipo:** consulta fontes e executa cálculos ou sincronização. Uma falha na planilha não deve apagar o lançamento canônico nem impedir outros trabalhos.
+4. **Entrega Telegram:** cria uma entrega idempotente para o usuário autorizado; o sender registra o resultado do Bot API.
+5. **Observabilidade:** acompanhar quantidade pendente, trabalho mais antigo, tentativas, falhas e entregas `UNKNOWN`, que exigem reconciliação em vez de reenvio cego.
+
+Tipos de trabalho previstos:
+
+- `FINANCE.SHEET_SYNC`: publicar no Google Sheets lançamentos selecionados pelo usuário; o worker foi implementado localmente e confere UUID antes de acrescentar linha.
+- `FINANCE.REPORT`: montar sob demanda um balanço de período e enviar o resultado solicitado.
+- `SUMMARY.DAILY`: compor o resumo diário existente às 07h; incluir métricas financeiras apenas quando fontes e política estiverem definidas.
+- `REMINDER.DELIVERY`: manter o fluxo de lembretes já existente.
+
+O pedido atual confirma o resumo diário às 07h. Outros relatórios recorrentes (por exemplo, semanal ou mensal) ficam sob demanda até o cliente definir frequência e conteúdo. O horário usa `America/Sao_Paulo`. Agendador apenas enfileira; processamento e chamada ao Telegram ocorrem nos workers. A exportação de despesas passa pela fila persistente existente e usa o UUID como chave para não duplicar linha quando houver retentativa. Repetições seguras podem ser tentadas conforme limite e validade configurados; uma falha incerta de envio externo não é reenviada automaticamente.
+
+## Etapas no Kanban
+
+1. **Completar as regras financeiras** (S6.2): mapear contas, receitas, rateios, categorias oficiais e planilha pessoal. A primeira fatia só inclui despesas existentes no app.
+2. **Ampliar livro e consultas** (S6.5): incorporar tipos de movimentação e contextos adicionais depois de validar suas regras. Hoje há métricas determinísticas só para despesas em BRL.
+3. **Validar a escrita idempotente no Sheets** (S6.9): implantar, obter o novo consentimento OAuth `drive.file`, ligar a flag, testar a criação e o reprocessamento com o cliente.
+4. **Adicionar balanços à agenda e à fila** (S6.10): criar relatório assíncrono, chaves únicas por período, entregas e política de falha/atraso. A exportação da planilha já usa a fila.
+5. **Consolidar e pilotar** (S6.8/S7): validar dados com exemplos do cliente, revisar o resumo e acompanhar custos e falhas antes de ativar envio recorrente.
+
+## Decisões que podem bloquear a implementação financeira
+
+- Lista oficial de negócios e nomes alternativos, categorias e contas de cada contexto.
+- Se receitas de honorários, imóveis e recebíveis entram já no primeiro MVP ou numa etapa seguinte.
+- Como registrar rateios e transferências sem duplicar o balanço.
+- Layout/compartilhamento da planilha pessoal e confirmação da proposta de PostgreSQL como fonte canônica dos novos dados de negócios, com Google Sheets como espelho sob pedido.
+- O escopo OAuth de planilha `drive.file` e a Sheets API precisam ser habilitados; o cliente deve autorizar novamente antes da primeira exportação.
+- Quais métricas entram no resumo das 07h e qual comportamento espera quando o serviço voltar depois do horário. A janela provisória de atraso está em D7 e não deve ser tratada como política aprovada.
+- Política D8 de retenção dos dados financeiros e de comprovantes antes de ligar rotinas automáticas que incluam dados Google.
+
+Drive e Projuris continuam fora deste primeiro escopo financeiro.

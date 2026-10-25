@@ -13,10 +13,11 @@ public class ExpenseController {
         this.service=service; this.repository=repository;
     }
     @PostMapping public Expense create(@Valid @RequestBody CreateExpense request) { return service.create(request); }
-    @GetMapping public List<Expense> list(@RequestParam UUID businessId,
+    @GetMapping public List<Expense> list(@RequestParam(required=false) UUID businessId,
         @RequestParam(defaultValue="0") @Min(0) int page) {
-        return repository.findByBusinessId(businessId,
-            PageRequest.of(page,50,Sort.by("occurredOn").descending().and(Sort.by("id")))).getContent();
+        PageRequest pageable=PageRequest.of(page,50,Sort.by("occurredOn").descending().and(Sort.by("id")));
+        return businessId==null ? repository.findAll(pageable).getContent()
+            : repository.findByBusinessId(businessId,pageable).getContent();
     }
 }
 

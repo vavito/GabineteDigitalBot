@@ -1,5 +1,6 @@
 package br.com.gabinetedigital.ai;
 
+import br.com.gabinetedigital.business.BusinessView;
 import br.com.gabinetedigital.conversation.ConversationContext;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -63,8 +64,9 @@ public class AssistantService {
         var estimatedCost=BigDecimal.ZERO;
         var status="LIMITED";
         var text="Limite de processamento atingido. Confira os resultados das ferramentas antes de repetir uma operacao.";
-        boolean writeAttempted=false;
+        int writeCount=0;
         boolean businessUnresolved=false;
+        UUID createdBusinessId=null;
         var usedCallIds=new HashSet<String>();
         var availableTools=tools.definitions(authorizedTelegramUserId);
         try {
@@ -112,16 +114,23 @@ public class AssistantService {
                     ToolRegistry.Result result;
                     if (call.callId()==null || call.callId().isBlank() || !usedCallIds.add(call.callId()))
                         throw new LlmUnavailableException("Identificador de ferramenta invalido ou repetido.");
-                    if (tools.isWrite(call.name()) && businessUnresolved) {
+                    boolean isWrite=tools.isWrite(call.name());
+                    boolean expenseForCreatedBusiness="registerExpense".equals(call.name()) && createdBusinessId!=null
+                        && usesBusinessId(call.arguments(),createdBusinessId);
+                    if (isWrite && businessUnresolved && !"createBusiness".equals(call.name()) && !expenseForCreatedBusiness) {
                         result=new ToolRegistry.Result(call.name(),false,
                             "Nenhum registro realizado: a referencia do negocio precisa ser esclarecida pelo usuario em uma nova mensagem.",null);
-                    } else if (tools.isWrite(call.name()) && writeAttempted) {
+                    } else if (isWrite && (writeCount>0 && !expenseForCreatedBusiness || writeCount>1)) {
                         result=new ToolRegistry.Result(call.name(),false,"Somente uma tentativa de escrita por mensagem e permitida.",null);
                     } else {
-                        if (tools.isWrite(call.name())) writeAttempted=true;
+                        if (isWrite) writeCount++;
                         result=tools.execute(id,call,authorizedTelegramUserId);
                     }
                     if(call.name().equals("resolveBusiness") && !result.success()) businessUnresolved=true;
+                    if("createBusiness".equals(call.name()) && result.success() && result.data() instanceof BusinessView business) {
+                        createdBusinessId=business.id();
+                        businessUnresolved=false;
+                    }
                     results.add(result);
                     input.add(Map.of("type","function_call_output","call_id",call.callId(),"output",mapper.writeValueAsString(result)));
                 }
@@ -139,6 +148,15 @@ public class AssistantService {
             new LlmGateway.Usage(in,out,reasoning),estimatedCost,TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-requestStarted));
         store.finish(result);
         return result;
+    }
+
+    private boolean usesBusinessId(String arguments, UUID expected) {
+        try {
+            var parsed=mapper.readTree(arguments);
+            return expected.toString().equalsIgnoreCase(parsed.path("businessId").asString(""));
+        } catch (RuntimeException invalid) {
+            return false;
+        }
     }
 
     private long estimateInputTokenUpperBound(String prompt,List<Map<String,Object>> input,List<Map<String,Object>> tools) {

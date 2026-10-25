@@ -36,7 +36,8 @@ public class ToolRegistry {
     private static final Set<String> SPREADSHEET_TOOLS = Set.of("createFinancialSpreadsheet", "writeFinancialSheet",
         "readFinancialSpreadsheet", "editFinancialSpreadsheet");
     public record Result(String name, boolean success, String message, Object data) {}
-    record BusinessQuery(@NotNull UUID businessId) {}
+    record BusinessQuery(UUID businessId) {}
+    record CreateBusinessQuery(@NotBlank @Size(max=120) String name, @NotNull FinancialContext financialContext) {}
     record TaskQuery(@NotNull TaskStatus status) {}
     record CreateReminderQuery(@NotBlank @Size(max=500) String description,
                                @NotBlank @Size(max=40) String dueAt,
@@ -139,6 +140,7 @@ public class ToolRegistry {
         return definitions.stream()
             .filter(definition -> spreadsheetsEnabled || !SPREADSHEET_TOOLS.contains(definition.get("name")))
             .filter(definition -> userId > 0 || !SPREADSHEET_TOOLS.contains(definition.get("name")))
+            .filter(definition -> userId > 0 || !"createBusiness".equals(definition.get("name")))
             .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
                 .contains(definition.get("name")))
             .filter(definition -> reminderToolsEnabled || !"createReminder".equals(definition.get("name")))
@@ -164,6 +166,8 @@ public class ToolRegistry {
             return failure(call.name(),"A integração financeira com planilhas ainda está desligada.");
         if (SPREADSHEET_TOOLS.contains(call.name()) && userId <= 0)
             return failure(call.name(),"Só o usuário Telegram autorizado pode acessar a planilha financeira.");
+        if ("createBusiness".equals(call.name()) && userId <= 0)
+            return failure(call.name(),"Só o usuário Telegram autorizado pode cadastrar negócios.");
         if ("createReminder".equals(call.name()) && !reminderToolsEnabled)
             return failure(call.name(),"A criação de lembretes pelo bot está temporariamente desabilitada.");
         if ("createReminder".equals(call.name()) && userId <= 0)
@@ -215,6 +219,18 @@ public class ToolRegistry {
             }
             // A stable ID is assigned by the backend, never supplied by the model.
             var operationId=UUID.nameUUIDFromBytes((requestId+":"+call.name()).getBytes(StandardCharsets.UTF_8));
+            if ("createBusiness".equals(call.name())) {
+                CreateBusinessQuery query=validated(args,CreateBusinessQuery.class);
+                BusinessResolution existing=businesses.resolve(query.name(),query.financialContext());
+                if (existing.status()==BusinessResolution.Status.RESOLVED)
+                    return new Result(call.name(),false,"Esse negócio já está cadastrado: "
+                        + existing.candidates().getFirst().name() + ".",existing);
+                if (existing.status()==BusinessResolution.Status.AMBIGUOUS)
+                    return new Result(call.name(),false,existing.explanation(),existing);
+                var created=businesses.create(new br.com.gabinetedigital.business.CreateBusiness(
+                    operationId,query.name().strip(),query.financialContext()));
+                return new Result(call.name(),true,"Negócio cadastrado.",created);
+            }
             Object result=switch(call.name()) {
                 case "registerExpense" -> {
                     var object=(tools.jackson.databind.node.ObjectNode)args.deepCopy();
@@ -242,8 +258,12 @@ public class ToolRegistry {
                     yield businesses.resolve(query.reference(),query.financialContext());
                 }
                 case "listTasks" -> googleTasks.listTasks(validated(args,TaskQuery.class).status(),50);
-                case "listExpenses" -> expenses.findByBusinessId(validated(args,BusinessQuery.class).businessId(),
-                    PageRequest.of(0,50,Sort.by("occurredOn").descending().and(Sort.by("id")))).getContent();
+                case "listExpenses" -> {
+                    BusinessQuery query=validated(args,BusinessQuery.class);
+                    PageRequest page=PageRequest.of(0,50,Sort.by("occurredOn").descending().and(Sort.by("id")));
+                    yield query.businessId()==null ? expenses.findAll(page).getContent()
+                        : expenses.findByBusinessId(query.businessId(),page).getContent();
+                }
                 case "getExpenseMetrics" -> {
                     ExpenseMetricsQuery query=validated(args,ExpenseMetricsQuery.class);
                     LocalDate from=LocalDate.parse(query.fromDate());

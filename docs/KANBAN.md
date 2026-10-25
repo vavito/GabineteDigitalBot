@@ -1,6 +1,6 @@
 # Kanban do Gabinete Digital
 
-Última atualização: 24/10/2026.
+Última atualização: 25/10/2026.
 
 Este é o quadro de referência para tarefas, sprints e dependências do projeto. Os números das sprints indicam uma ordem proposta de entrega, sem compromisso de duração ou datas. Trabalho independente pode avançar em outra sprint quando houver bloqueios de acesso.
 
@@ -42,7 +42,7 @@ Objetivo: executar e verificar o núcleo sem LLM ou contas externas.
 | S1.2 | Concluído | Estruturar módulos e documentar arquitetura | Pacotes por funcionalidade, `summary` e `documentextraction` definidos | Código e `ARCHITECTURE.md` |
 | S1.3 | Concluído | Configurar banco, Flyway e perfis | Migração executa e Hibernate valida o esquema no teste | H2 em modo PostgreSQL; Compose e variáveis disponíveis |
 | S1.4 | Concluído | Cadastrar e listar negócios e contextos financeiros | API permite separar contextos e criar negócios | Testes HTTP existentes |
-| S1.5 | Concluído | Registrar e consultar despesas por negócio | Valores válidos, negócio obrigatório e reenvio sem duplicação | Testes HTTP de isolamento, rejeição e conflito |
+| S1.5 | Em validação | Registrar e consultar despesas | Associação a negócio opcional; quando informada, UUID existente; reenvio sem duplicação | Implementado V22 e consultas/exportações para “Sem negócio”; falta validar após deploy |
 | S1.6 | Concluído | Criar, listar e concluir tarefas | Conclusão persiste e reenvio não reabre tarefa | Testes HTTP; cinco testes totais passaram na base |
 | S1.7 | Concluído | Validar migração e fluxos em PostgreSQL real | Executar os fluxos essenciais em PostgreSQL e registrar o resultado | Suite com 34 testes passou usando PostgreSQL 17 isolado para os servicos e HTTP; migracoes V1–V3 aplicadas |
 | S1.8 | Pronto | Separar contratos de resposta das entidades JPA e organizar serviço de negócios | Controllers usam DTOs; regras de criação ficam no serviço; comportamento HTTP preservado | BusinessService e DTOs de negocios entregues na S2.5; faltam respostas de despesas e tarefas antes de exposicao publica |
@@ -213,3 +213,4 @@ Objetivo: disponibilizar uma primeira versão utilizável com capacidade de recu
 | 24/10/2026 | Respostas Telegram restabelecidas: duas respostas PENDING em modo simulado identificadas; OpenAI e envio real reativados e flags de IA/audio/documentos preservadas com sync: false no Blueprint. Deploy 00d3c00 live às 19h31, health UP; duas entregas confirmadas SENT com recibos Telegram reais 64 e 65. Pedidos anteriores não foram reexecutados. Falta novo prompt para validar linguagem natural e consultas Google. |
 
 | 24/10/2026 | Consultas Google: URLs corrigidas, cinco testes aprovados e adaptadores reais validados (Gmail com metadados e Agenda principal vazia sem erro); deploy b7fd956 live e health UP. Botões Telegram: webhook corrigido de apenas message para message/callback_query, preservando segredo e atualizações; proposta de evento ainda PENDING e válida. Aguardando novo clique do usuário e confirmação da criação. |
+| 25/10/2026 | Ajuste do fluxo financeiro: despesa pode ser registrada sem negócio; negócio é cadastro/contexto do app (pessoal, escritório ou negócio), enquanto categoria classifica o gasto. Ferramenta de cadastro explícito de negócio adicionada ao Telegram; métricas e exportação preservam despesas sem associação. V22 e alterações locais ainda precisam ser implantadas e validadas. |

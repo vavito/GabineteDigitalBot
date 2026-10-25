@@ -35,6 +35,8 @@ O resumo diário consulta os eventos do dia e mensagens recebidas nas últimas 2
 - **Contas citadas:** XP, Mercado Pago e Santander.
 - **Separação necessária:** pessoa física, escritório e cada negócio. Honorários, recebíveis de imóveis, rateios com sócia e despesas pessoais podem se misturar.
 
+O negócio/contexto é uma entidade cadastrada na tabela `businesses` do banco do app; categoria é a classificação do gasto. O vínculo `expenses.business_id` é opcional, de modo que o usuário pode registrar despesa como “Sem negócio”. O bot pode criar um cadastro somente após pedido explícito e contexto financeiro definido. Métricas e exportações incluem as despesas sem associação sob o rótulo “Sem negócio”.
+
 Para a planilha financeira gerida pelo app, `readFinancialSpreadsheet` lista as abas ou lê um intervalo A1 limitado, e `editFinancialSpreadsheet` propõe alterações comuns: criar aba, gravar valores tipados ou fórmulas, limpar intervalos, renomear/excluir abas e formatar células. Cada edição exige aprovação no Telegram. O acesso é restrito à planilha criada pelo Gabinete Digital; a aba `Categorias` é estrutural, `Resumo` e `Categorias` não podem ser renomeadas ou excluídas, e a planilha pessoal continua fora deste fluxo. `createFinancialSpreadsheet` cria sob pedido explícito a planilha vazia, de modo idempotente, sem aprovação adicional; exige `GOOGLE_SHEETS_ENABLED=true`, Sheets API ativa e consentimento OAuth `drive.file`. A exportação de despesas existentes continua exigindo aprovação no Telegram. O plano está em `FINANCIAL_AND_QUEUE_PLAN.md`.
 
 Os simuladores de cada gateway aceitam fixtures fornecidas pelo código de desenvolvimento e devolvem `simulated=true`. Nunca use dados reais do cliente como fixture versionada.

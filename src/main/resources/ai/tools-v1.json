@@ -2,14 +2,14 @@
   {
     "type": "function",
     "name": "registerExpense",
-    "description": "Registra uma despesa local completa. Nunca invente campos obrigatorios.",
+    "description": "Registra uma despesa completa. businessId pode ser null se o usuário não quiser associá-la a um negócio; a categoria e os outros dados continuam obrigatórios.",
     "strict": true,
     "parameters": {
       "type": "object",
       "properties": {
         "businessId": {
-          "type": "string",
-          "description": "UUID obtido em resolveBusiness com status RESOLVED"
+          "type": ["string", "null"],
+          "description": "UUID obtido em resolveBusiness com status RESOLVED, ou null para despesa sem negócio"
         },
         "amount": {
           "type": "number",
@@ -44,6 +44,21 @@
         "description",
         "payer"
       ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "createBusiness",
+    "description": "Cadastra um negócio no sistema financeiro do app somente quando o usuário pedir explicitamente. Escolha financialContext conforme o pedido: PERSONAL para finanças pessoais, OFFICE para escritório, BUSINESS para empresa/imóvel/projeto. Se o contexto estiver ambíguo, pergunte antes. Antes de criar, confira se já existe um negócio com esse nome. Isso cria apenas o cadastro, não registra despesa nem altera planilha.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Nome claro do negócio ou contexto financeiro" },
+        "financialContext": { "type": "string", "enum": ["PERSONAL", "OFFICE", "BUSINESS"] }
+      },
+      "required": ["name", "financialContext"],
       "additionalProperties": false
     }
   },
@@ -172,13 +187,14 @@
   {
     "type": "function",
     "name": "listExpenses",
-    "description": "Lista as ultimas 50 despesas de um negocio.",
+    "description": "Lista as últimas 50 despesas de um negócio; use businessId null para listar despesas de todos os contextos, inclusive as sem negócio.",
     "strict": true,
     "parameters": {
       "type": "object",
       "properties": {
         "businessId": {
-          "type": "string"
+          "type": ["string", "null"],
+          "description": "UUID de negócio ou null para listar todas as despesas"
         }
       },
       "required": [

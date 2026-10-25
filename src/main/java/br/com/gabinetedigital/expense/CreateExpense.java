@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 public record CreateExpense(
-    @NotNull UUID requestId, @NotNull UUID businessId,
+    @NotNull UUID requestId, UUID businessId,
     @NotNull @DecimalMin("0.01") @Digits(integer=17, fraction=2) BigDecimal amount,
     @NotNull @Pattern(regexp="BRL") String currency,
     @NotNull LocalDate occurredOn,

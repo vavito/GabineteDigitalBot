@@ -1,6 +1,7 @@
 {
   "actions": [
     { "name": "registerExpense", "autonomy": "AUTOMATIC", "available": true, "rationale": "Registro local expressamente autorizado quando todos os campos forem validos." },
+    { "name": "createBusiness", "autonomy": "AUTOMATIC", "available": true, "rationale": "Cadastra um negócio no banco do app somente quando o usuário pedir explicitamente e o contexto financeiro estiver definido." },
     { "name": "createTask", "autonomy": "AUTOMATIC", "available": true, "rationale": "Criação de tarefa no Google Tasks autorizada quando os dados estiverem completos." },
     { "name": "createReminder", "autonomy": "AUTOMATIC", "available": true, "rationale": "Agendamento pontual autorizado pelo usuário no próprio Telegram; a entrega é enviada somente ao usuário Telegram permitido." },
     { "name": "listBusinesses", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura." },

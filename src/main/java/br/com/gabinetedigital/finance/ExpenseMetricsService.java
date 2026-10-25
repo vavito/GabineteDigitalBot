@@ -51,10 +51,10 @@ public class ExpenseMetricsService {
         BigDecimal total = (BigDecimal) totals.get("total_amount");
         BigDecimal average = count == 0 ? BigDecimal.ZERO : total.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
         List<ExpenseMetricGroup> byBusiness = jdbc.query("""
-            select b.name as label, count(*) as total_count, sum(e.amount) as total_amount
-            from expenses e join businesses b on b.id = e.business_id
+            select coalesce(b.name, 'Sem negócio') as label, count(*) as total_count, sum(e.amount) as total_amount
+            from expenses e left join businesses b on b.id = e.business_id
             where e.occurred_on >= ? and e.occurred_on <= ?%s
-            group by b.id, b.name order by sum(e.amount) desc, b.name
+            group by e.business_id, b.name order by sum(e.amount) desc, label
             """.formatted(filter), (rs, row) -> new ExpenseMetricGroup(rs.getString("label"),
                 rs.getLong("total_count"), rs.getBigDecimal("total_amount")), args);
         List<ExpenseMetricGroup> byCategory = jdbc.query("""
@@ -73,9 +73,10 @@ public class ExpenseMetricsService {
             throw new IllegalArgumentException("A exportação deve conter de 1 a 20 despesas.");
         String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
         return jdbc.query("""
-            select e.id, e.occurred_on, b.name as business_name, b.financial_context,
+            select e.id, e.occurred_on, coalesce(b.name, 'Sem negócio') as business_name,
+                   coalesce(b.financial_context, 'UNASSIGNED') as financial_context,
                    e.amount, e.currency, e.category, e.description, e.payer
-            from expenses e join businesses b on b.id = e.business_id
+            from expenses e left join businesses b on b.id = e.business_id
             where e.id in (%s)
             order by e.occurred_on, e.id
             """.formatted(placeholders), (rs, row) -> new ExpenseSheetRow(

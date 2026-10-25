@@ -8,7 +8,7 @@ import java.util.UUID;
 public class Expense {
     @Id public UUID id;
     @Version public Long version;
-    @Column(name="business_id", nullable=false) public UUID businessId;
+    @Column(name="business_id") public UUID businessId;
     @Column(nullable=false, precision=19, scale=2) public BigDecimal amount;
     @Column(nullable=false, length=3) public String currency;
     @Column(name="occurred_on", nullable=false) public LocalDate occurredOn;

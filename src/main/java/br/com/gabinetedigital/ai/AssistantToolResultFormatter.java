@@ -1,6 +1,7 @@
 package br.com.gabinetedigital.ai;
 
 import br.com.gabinetedigital.business.BusinessResolution;
+import br.com.gabinetedigital.business.BusinessView;
 import br.com.gabinetedigital.expense.Expense;
 import br.com.gabinetedigital.integration.tasks.GoogleTaskRecord;
 import br.com.gabinetedigital.reminder.ReminderRecord;
@@ -23,9 +24,23 @@ public final class AssistantToolResultFormatter {
     private AssistantToolResultFormatter() {}
 
     public static String format(List<ToolRegistry.Result> results) {
+        var createdBusiness = results.stream().filter(result -> result.success() && "createBusiness".equals(result.name()))
+            .findFirst();
+        var registeredExpense = results.stream().filter(result -> result.success() && "registerExpense".equals(result.name()))
+            .findFirst();
+        var failedExpense = results.stream().filter(result -> !result.success() && "registerExpense".equals(result.name()))
+            .findFirst();
+        if (createdBusiness.isPresent() && createdBusiness.get().data() instanceof BusinessView business) {
+            if (registeredExpense.isPresent() && registeredExpense.get().data() instanceof Expense expense)
+                return "✅ Negócio cadastrado: " + clean(business.name(), 120) + "\n\n" + formatExpense(expense);
+            if (failedExpense.isPresent())
+                return "✅ Negócio cadastrado: " + clean(business.name(), 120)
+                    + "\n\nA despesa não foi registrada. Envie novamente o lançamento para eu concluir com esse negócio.";
+        }
         var written = results.stream().filter(ToolRegistry.Result::success)
             .filter(result -> "registerExpense".equals(result.name()) || "createTask".equals(result.name())
-                || "createReminder".equals(result.name()) || "createFinancialSpreadsheet".equals(result.name()))
+                || "createReminder".equals(result.name()) || "createFinancialSpreadsheet".equals(result.name())
+                || "createBusiness".equals(result.name()))
             .findFirst();
         if (written.isPresent()) return formatWrite(written.get());
 
@@ -42,6 +57,13 @@ public final class AssistantToolResultFormatter {
         if ("createFinancialSpreadsheet".equals(result.name()) && result.data() instanceof String url)
             return "✅ Planilha financeira pronta\n\n📊 " + clean(url, 500)
                 + "\n\nEla já tem as abas Resumo e Categorias. Você pode consultar e editar a planilha pelo Telegram ou pedir a exportação das despesas registradas no bot.";
+        if (result.data() instanceof BusinessView business)
+            return "✅ Negócio cadastrado\n\n🏢 " + clean(business.name(), 120) + "\n"
+                + "📂 Contexto: " + switch (business.financialContext()) {
+                    case PERSONAL -> "pessoal";
+                    case OFFICE -> "escritório";
+                    case BUSINESS -> "negócio";
+                } + "\n\nAgora você pode associar despesas ou tarefas a esse cadastro quando quiser.";
         if (result.data() instanceof GoogleTaskRecord task) {
             StringBuilder message = new StringBuilder("✅ Tarefa criada no Google Tasks\n\n")
                 .append("📝 ").append(clean(task.title(), 240));
@@ -62,14 +84,7 @@ public final class AssistantToolResultFormatter {
             if (task.businessId != null) message.append("\n🏢 Associada ao negócio informado.");
             return message.toString();
         }
-        if (result.data() instanceof Expense expense) {
-            return "✅ Despesa registrada\n\n"
-                + "💰 Valor: " + CURRENCY.format(expense.amount) + "\n"
-                + "🏷️ Categoria: " + clean(expense.category, 80) + "\n"
-                + "📅 Data: " + DATE.format(expense.occurredOn) + "\n"
-                + "📝 Descrição: " + clean(expense.description, 240) + "\n"
-                + "👤 Pagador: " + clean(expense.payer, 120);
-        }
+        if (result.data() instanceof Expense expense) return formatExpense(expense);
         return switch (result.name()) {
             case "completeTask" -> "📨 Enviei a tarefa para confirmação no Telegram. Ela só será concluída depois que você aprovar.";
             case "createCalendarEvent" -> "📨 Enviei o compromisso para confirmação no Telegram. Ele só será criado depois que você aprovar.";
@@ -78,7 +93,30 @@ public final class AssistantToolResultFormatter {
         };
     }
 
+    private static String formatExpense(Expense expense) {
+        return "✅ Despesa registrada\n\n"
+            + "💰 Valor: " + CURRENCY.format(expense.amount) + "\n"
+            + "🏷️ Categoria: " + clean(expense.category, 80) + "\n"
+            + (expense.businessId == null ? "🏢 Negócio: sem associação\n" : "🏢 Negócio: associado\n")
+            + "📅 Data: " + DATE.format(expense.occurredOn) + "\n"
+            + "📝 Descrição: " + clean(expense.description, 240) + "\n"
+            + "👤 Pagador: " + clean(expense.payer, 120);
+    }
+
     private static String formatFailure(ToolRegistry.Result result) {
+        if ("createBusiness".equals(result.name()) && result.data() instanceof BusinessResolution resolution) {
+            if (resolution.status() == BusinessResolution.Status.RESOLVED)
+                return "Esse negócio já está cadastrado: " + clean(resolution.candidates().getFirst().name(), 120) + ".";
+            if (resolution.status() == BusinessResolution.Status.AMBIGUOUS)
+                return "Encontrei mais de um negócio compatível: "
+                    + resolution.candidates().stream().map(candidate -> clean(candidate.name(), 120) + " ("
+                        + switch (candidate.financialContext()) {
+                            case PERSONAL -> "pessoal";
+                            case OFFICE -> "escritório";
+                            case BUSINESS -> "negócio";
+                        } + ")").collect(java.util.stream.Collectors.joining(", "))
+                    + ". Qual deles você quer usar?";
+        }
         if (result.data() instanceof BusinessResolution resolution)
             return switch (resolution.status()) {
                 case RESOLVED -> "Encontrei o negócio informado.";
@@ -93,7 +131,8 @@ public final class AssistantToolResultFormatter {
                     + ". Qual deles você quer usar?";
             };
         return switch (result.name()) {
-            case "registerExpense" -> "Não consegui registrar a despesa. Confirme o valor, a data, a categoria, quem pagou e o negócio associado.";
+            case "registerExpense" -> "Não consegui registrar a despesa. Confirme o valor, a data, a categoria, quem pagou e, se quiser associar a um negócio, o nome cadastrado.";
+            case "createBusiness" -> "Não consegui cadastrar o negócio. Confira se o nome já existe e se o contexto é pessoal, escritório ou negócio.";
             case "createTask" -> "Não consegui registrar a tarefa. Confira os dados informados e tente novamente.";
             case "createReminder" -> "Não consegui agendar esse lembrete. Confira a data e o horário e tente novamente.";
             case "completeTask" -> "Não consegui preparar a conclusão da tarefa. Confira se ela ainda está pendente.";

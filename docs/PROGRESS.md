@@ -55,7 +55,7 @@ A memoria nao cria automaticamente preferencias permanentes nem substitui consul
 
 ## Seguranca do banco
 
-Em 24/10/2026, RLS foi habilitado e forçado nas 27 tabelas do schema `public`, com política de acesso para `gabinete_bot`, o papel JDBC privado da aplicação. Os privilégios de tabela e sequência de `anon` e `authenticated` foram revogados; privilégios padrão futuros foram restringidos. A consulta de validação confirmou RLS ativo para o papel do backend, sem remover seu acesso. O Supabase Security Advisor retornou sem alertas. A migração Flyway V22 mantém a configuração em futuras implantações; precisa ser incluída no próximo deploy do Render.
+Em 24/10/2026, RLS foi habilitado e forçado nas 27 tabelas do schema `public`, com política de acesso para `gabinete_bot`, o papel JDBC privado da aplicação. Os privilégios de tabela e sequência de `anon` e `authenticated` foram revogados; privilégios padrão futuros foram restringidos. A consulta de validação confirmou RLS ativo para o papel do backend, sem remover seu acesso. O Supabase Security Advisor retornou sem alertas. Flyway V22 foi aplicada no Render pelo deploy `6a3587d`; o health check respondeu `UP`.
 
 ## Nomes alternativos de negocios implementados
 

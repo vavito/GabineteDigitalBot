@@ -3,6 +3,7 @@ package br.com.gabinetedigital.approval;
 import br.com.gabinetedigital.ai.ActionAutonomy;
 import br.com.gabinetedigital.ai.ActionPolicyCatalog;
 import br.com.gabinetedigital.expense.ExpenseRepository;
+import br.com.gabinetedigital.finance.GoogleFinanceSpreadsheetGateway;
 import br.com.gabinetedigital.integration.IntegrationStatus;
 import br.com.gabinetedigital.integration.calendar.CalendarGateway;
 import br.com.gabinetedigital.integration.calendar.CreateCalendarEventCommand;
@@ -29,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** Persists approval requests without executing them; confirmation and execution belong to S4.5. */
+/** Persists immutable approval requests and executes their approved external actions. */
 @Service
 public class ApprovalService {
     private static final int MAX_PARAMETERS_LENGTH = 32_000;
@@ -41,6 +42,7 @@ public class ApprovalService {
     private final GoogleTasksGateway googleTasks;
     private final CalendarGateway calendar;
     private final ExpenseRepository expenses;
+    private final GoogleFinanceSpreadsheetGateway financeSpreadsheets;
     private final JobQueueService jobs;
     private final boolean spreadsheetsEnabled;
     private final Duration ttl;
@@ -48,6 +50,7 @@ public class ApprovalService {
     public ApprovalService(JdbcTemplate jdbc, ObjectMapper mapper, ActionPolicyCatalog policies,
                            GoogleTasksGateway googleTasks,
                            CalendarGateway calendar, ExpenseRepository expenses, JobQueueService jobs,
+                           GoogleFinanceSpreadsheetGateway financeSpreadsheets,
                            @Value("${app.google.spreadsheets.enabled:false}") boolean spreadsheetsEnabled,
                            @Value("${app.approval.ttl:PT15M}") Duration ttl) {
         this.jdbc = jdbc;
@@ -57,6 +60,7 @@ public class ApprovalService {
         this.calendar = calendar;
         this.expenses = expenses;
         this.jobs = jobs;
+        this.financeSpreadsheets = financeSpreadsheets;
         this.spreadsheetsEnabled = spreadsheetsEnabled;
         if (ttl == null || ttl.isZero() || ttl.isNegative() || ttl.compareTo(Duration.ofHours(24)) > 0)
             throw new IllegalArgumentException("A validade da aprovacao deve ser maior que zero e no maximo 24 horas.");
@@ -146,6 +150,7 @@ public class ApprovalService {
             case "completeTask" -> completeTask(action, now);
             case "createCalendarEvent" -> createCalendarEvent(action, now);
             case "writeFinancialSheet" -> writeFinancialSheet(action, now);
+            case "editFinancialSpreadsheet" -> editFinancialSpreadsheet(action, now);
             default -> throw new IllegalStateException("Ainda não há executor habilitado para esta operação.");
         };
     }
@@ -169,6 +174,33 @@ public class ApprovalService {
         updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
         return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
             ApprovalOutcome.EXECUTED, "Exportação aprovada e adicionada à fila; avisarei quando terminar.");
+    }
+
+    private ApprovalResolution editFinancialSpreadsheet(PendingAction action, Instant now) {
+        if (!spreadsheetsEnabled)
+            return new ApprovalResolution(action, ApprovalOutcome.BLOCKED,
+                "A integração de planilhas está desligada; nada foi alterado.");
+        try {
+            JsonNode parameters = mapper.readTree(action.parametersJson());
+            Set<String> names = new HashSet<>();
+            if (parameters != null && parameters.isObject()) parameters.propertyNames().forEach(names::add);
+            if (parameters == null || !parameters.isObject()
+                || !names.equals(Set.of("operation", "tab", "title", "range", "headers", "cells", "format")))
+                throw new IllegalArgumentException("Parâmetros inválidos.");
+            GoogleFinanceSpreadsheetGateway.SpreadsheetEdit edit = mapper.treeToValue(parameters,
+                GoogleFinanceSpreadsheetGateway.SpreadsheetEdit.class);
+            String result = financeSpreadsheets.executeSpreadsheetEdit(edit);
+            updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
+                ApprovalOutcome.EXECUTED, "✅ Alteração feita na planilha.\n" + result);
+        } catch (IllegalArgumentException failure) {
+            updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now),
+                ApprovalOutcome.STALE, "Não consegui aplicar essa alteração; nada foi alterado. Revise a aba, o intervalo ou os dados e envie um novo pedido.");
+        } catch (RuntimeException failure) {
+            return new ApprovalResolution(action, ApprovalOutcome.RETRYABLE_FAILURE,
+                "Não consegui concluir a alteração na planilha. Confira a conexão Google e tente aprovar novamente.");
+        }
     }
 
     private List<UUID> spreadsheetExpenseIds(String parametersJson) {

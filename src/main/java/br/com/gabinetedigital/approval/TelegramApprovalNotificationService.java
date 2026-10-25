@@ -45,6 +45,7 @@ public class TelegramApprovalNotificationService {
             case "completeTask" -> taskApprovalText(action);
             case "createCalendarEvent" -> calendarApprovalText(action);
             case "writeFinancialSheet" -> financialSheetText(action);
+            case "editFinancialSpreadsheet" -> spreadsheetEditText(action);
             default -> throw new IllegalArgumentException("Operacao sem mensagem de aprovacao Telegram.");
         };
         List<Map<String, String>> buttons = List.of(
@@ -118,6 +119,63 @@ public class TelegramApprovalNotificationService {
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Parâmetros da proposta de exportação inválidos.");
         }
+    }
+
+    private String spreadsheetEditText(PendingAction action) {
+        try {
+            JsonNode parameters = mapper.readTree(action.parametersJson());
+            String operation = parameters.path("operation").asString("");
+            String tab = safeText(parameters.path("tab").asString(""), 100);
+            String title = safeText(parameters.path("title").asString(""), 100);
+            String range = safeText(parameters.path("range").asString(""), 40);
+            String heading;
+            String detail = "";
+            switch (operation) {
+                case "create_tab" -> {
+                    heading = "Criar a aba “" + title + "”";
+                    JsonNode headers = parameters.path("headers");
+                    if (headers.isArray() && !headers.isEmpty()) {
+                        List<String> cleanHeaders = new ArrayList<>();
+                        for (int index = 0; index < Math.min(12, headers.size()); index++)
+                            cleanHeaders.add(safeText(headers.get(index).asString(""), 60));
+                        detail = "\nCabeçalhos: " + String.join(" · ", cleanHeaders)
+                            + (headers.size() > cleanHeaders.size() ? " · …" : "");
+                    }
+                    detail += cellPreview(parameters.path("cells"));
+                }
+                case "write_cells" -> {
+                    heading = "Editar células na aba “" + tab + "”";
+                    detail = cellPreview(parameters.path("cells"));
+                }
+                case "clear_range" -> heading = "Limpar " + range + " da aba “" + tab + "”";
+                case "rename_tab" -> heading = "Renomear a aba “" + tab + "” para “" + title + "”";
+                case "delete_tab" -> heading = "Excluir a aba “" + tab + "” e todo o seu conteúdo";
+                case "format_range" -> heading = "Aplicar “" + safeText(parameters.path("format").asString(""), 40)
+                    + "” em " + range + " da aba “" + tab + "”";
+                default -> throw new IllegalArgumentException("Operação de planilha inválida.");
+            }
+            return "Solicitação de aprovação\n\n" + heading + detail + "\n\n"
+                + "A planilha só será alterada se você tocar em Aprovar. A solicitação expira em "
+                + EXPIRY_FORMAT.format(action.expiresAt()) + " (horário de São Paulo).";
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("Parâmetros da edição de planilha inválidos.");
+        }
+    }
+
+    private static String cellPreview(JsonNode cells) {
+        if (!cells.isArray() || cells.isEmpty()) return "";
+        StringBuilder detail = new StringBuilder("\nCélulas:");
+        int shown = Math.min(8, cells.size());
+        for (int index = 0; index < shown; index++) {
+            JsonNode cell = cells.get(index);
+            String address = safeText(cell.path("cell").asString("?"), 10);
+            String formula = cell.path("formula").isNull() ? null : cell.path("formula").asString(null);
+            String value = cell.path("value").isNull() ? null : cell.path("value").asString(null);
+            detail.append("\n• ").append(address).append(" = ")
+                .append(safeText(formula == null ? value : formula, 90));
+        }
+        if (cells.size() > shown) detail.append("\n• e mais ").append(cells.size() - shown).append(" célula(s)");
+        return detail.toString();
     }
 
     private ApprovalService.TaskParameters taskParameters(String parametersJson) {

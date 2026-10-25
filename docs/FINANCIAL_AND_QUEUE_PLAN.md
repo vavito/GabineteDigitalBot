@@ -27,6 +27,7 @@ Permitir que o usuário registre e consulte movimentações financeiras por ling
 - O livro Google tem as abas `Resumo` e `Categorias`; cada categoria exportada ganha sua própria aba na navegação inferior. Categorias são descobertas dos lançamentos existentes, sem impor uma lista fixa antes de o cliente confirmar as categorias oficiais.
 - `Resumo` exibe total, quantidade e média das despesas que já foram exportadas para o período, além de agrupamentos por negócio e categoria. Na planilha, o período é o mês atual até a data da exportação; na consulta conversacional, o usuário pode pedir outro período. O conteúdo informa que não inclui receitas, saldo bancário, dívidas nem a planilha pessoal.
 - A criação vazia é uma operação idempotente sob pedido explícito e retorna o mesmo link nos pedidos seguintes. A exportação pede aprovação explícita por botão no Telegram e usa a fila persistente já existente. O UUID do lançamento é gravado na planilha e conferido antes de anexar novamente para evitar duplicação em retentativas.
+- O usuário também pode consultar as abas e intervalos da planilha e pedir pelo Telegram alterações comuns: criar/renomear/excluir abas, gravar células e fórmulas locais, limpar intervalos e aplicar formatos de cabeçalho, negrito, moeda BRL, data ou número. Cada alteração exige aprovação pelo botão do Telegram. A consulta é limitada a 200 células por leitura; células longas são abreviadas. O acesso se limita ao arquivo criado pelo app; as abas estruturais não podem ser renomeadas/excluídas, e `Categorias` não pode ser editada.
 - As métricas são somadas no backend; a LLM interpreta a solicitação e apresenta os resultados. Elas representam apenas o que foi lançado no app e não podem ser chamadas de balanço patrimonial ou saldo disponível.
 - A criação vazia foi implementada localmente e o Blueprint ativa `GOOGLE_SHEETS_ENABLED=true`; o serviço Render só receberá o novo comportamento após publicar essas mudanças. O cliente informou que já habilitou as APIs e autorizou os escopos pedidos. Validar a criação e depois uma exportação controlada após a publicação.
 
@@ -67,7 +68,7 @@ O pedido atual confirma o resumo diário às 07h. Outros relatórios recorrentes
 
 1. **Completar as regras financeiras** (S6.2): mapear contas, receitas, rateios, categorias oficiais e planilha pessoal. A primeira fatia só inclui despesas existentes no app.
 2. **Ampliar livro e consultas** (S6.5): incorporar tipos de movimentação e contextos adicionais depois de validar suas regras. Hoje há métricas determinísticas só para despesas em BRL.
-3. **Validar a escrita idempotente no Sheets** (S6.9): publicar, testar a criação vazia, exportar despesas com aprovação e conferir o reprocessamento com o cliente.
+3. **Validar o gerenciamento do Sheets** (S6.9): publicar, testar criação vazia, criação de abas com fórmulas, leitura de intervalos, edição tipada, formatação, limpeza/exclusão com aprovação, exportação de despesas e reprocessamento com o cliente.
 4. **Adicionar balanços à agenda e à fila** (S6.10): criar relatório assíncrono, chaves únicas por período, entregas e política de falha/atraso. A exportação da planilha já usa a fila.
 5. **Consolidar e pilotar** (S6.8/S7): validar dados com exemplos do cliente, revisar o resumo e acompanhar custos e falhas antes de ativar envio recorrente.
 

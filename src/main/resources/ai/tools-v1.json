@@ -298,5 +298,56 @@
       "required": ["expenseIds"],
       "additionalProperties": false
     }
+  },
+  {
+    "type": "function",
+    "name": "readFinancialSpreadsheet",
+    "description": "Consulta a planilha financeira criada pelo Gabinete Digital. Use list_tabs para descobrir nomes de abas e read_range para ler um intervalo pequeno usando o nome exato da aba e notação A1. Não invente nomes nem diga que consultou se a ferramenta falhar.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "operation": { "type": "string", "enum": ["list_tabs", "read_range"] },
+        "tab": { "type": ["string", "null"], "description": "Nome exato da aba; null em list_tabs" },
+        "range": { "type": ["string", "null"], "description": "Intervalo A1 pequeno, por exemplo A1:H20; null em list_tabs" }
+      },
+      "required": ["operation", "tab", "range"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "editFinancialSpreadsheet",
+    "description": "Propõe uma alteração na planilha financeira do Gabinete Digital. A alteração só acontece após o usuário tocar em Aprovar no Telegram. Operações: create_tab cria uma aba com cabeçalhos e células; write_cells grava valores literais ou fórmulas em células A1; clear_range limpa um intervalo; rename_tab renomeia uma aba; delete_tab exclui uma aba; format_range aplica formatação. Para fórmulas, informe uma célula com formula e value/valueType null. Para valores, informe value e formula null; valueType TEXT, NUMBER, DATE ou BOOLEAN controla o tipo gravado. Nunca substitua dados sem pedido explícito. Os intervalos de edição aceitam no máximo 500 células e fórmulas precisam ser locais, sem referência a outras abas ou arquivos. Resumo e Categorias não podem ser renomeadas ou excluídas; Categorias é uma aba interna e não pode ter células alteradas.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "operation": { "type": "string", "enum": ["create_tab", "write_cells", "clear_range", "rename_tab", "delete_tab", "format_range"] },
+        "tab": { "type": ["string", "null"], "description": "Nome exato de aba existente; null ao criar uma aba" },
+        "title": { "type": ["string", "null"], "description": "Nome da nova aba ou nome destino em rename_tab; null nas demais operações" },
+        "range": { "type": ["string", "null"], "description": "Intervalo A1, como A1:D20; usado em clear_range e format_range" },
+        "headers": { "type": "array", "items": { "type": "string" }, "maxItems": 26, "description": "Cabeçalhos para create_tab; array vazio nas demais operações" },
+        "cells": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "properties": {
+              "cell": { "type": "string", "description": "Célula A1, por exemplo J2" },
+              "value": { "type": ["string", "null"], "description": "Valor literal; use valueType para gravar como número, data ou booleano; null se for fórmula" },
+              "formula": { "type": ["string", "null"], "description": "Fórmula local começando com =; null se for valor literal" },
+              "valueType": { "type": ["string", "null"], "enum": ["TEXT", "NUMBER", "DATE", "BOOLEAN", null], "description": "Tipo do valor; null para fórmula, TEXT por padrão" }
+            },
+            "required": ["cell", "value", "formula", "valueType"],
+            "additionalProperties": false
+          },
+          "description": "Células iniciais em create_tab ou células a atualizar em write_cells; array vazio nas demais operações"
+        },
+        "format": { "type": ["string", "null"], "enum": ["HEADER", "BOLD", "CURRENCY_BRL", "DATE", "NUMBER", null], "description": "Formato em format_range; null nas demais operações" }
+      },
+      "required": ["operation", "tab", "title", "range", "headers", "cells", "format"],
+      "additionalProperties": false
+    }
   }
 ]

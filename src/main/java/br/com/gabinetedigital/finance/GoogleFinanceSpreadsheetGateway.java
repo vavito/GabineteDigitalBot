@@ -9,18 +9,22 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 
-/** Creates the client's workbook through their OAuth account and writes approved expense exports by category tab. */
+/** Manages the app-owned finance workbook through the client's Google OAuth connection. */
 @Service
 public class GoogleFinanceSpreadsheetGateway {
     private static final String API = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -29,6 +33,26 @@ public class GoogleFinanceSpreadsheetGateway {
     private static final String CATEGORIES_TAB = "Categorias";
     private static final int MAX_CATEGORY_MAP_ROWS = 2_000;
     private static final int MAX_EXPENSE_ROWS = 20_000;
+    private static final int MAX_CUSTOM_TAB_ROWS = 2_000;
+    private static final int MAX_CUSTOM_TAB_COLUMNS = 26;
+    private static final int MAX_CUSTOM_TAB_CELLS = 40;
+    private static final Pattern CELL_ADDRESS = Pattern.compile("(?i)^([A-Z]{1,2})([1-9][0-9]{0,3})$");
+    private static final Pattern RANGE_ADDRESS = Pattern.compile("(?i)^([A-Z]{1,2}[1-9][0-9]{0,3})(?::([A-Z]{1,2}[1-9][0-9]{0,3}))?$");
+    private static final Pattern FORMULA_FUNCTION = Pattern.compile("(?i)(?<![A-Z0-9_.])([A-Z][A-Z0-9_.]*)\\s*\\(");
+    private static final Set<String> ALLOWED_FORMULA_FUNCTIONS = Set.of(
+        "SUM", "SOMA", "AVERAGE", "MEDIA", "AVERAGEIF", "MEDIASE", "AVERAGEIFS", "MEDIASES",
+        "COUNT", "CONTAR", "COUNTA", "CONT.VALORES", "COUNTUNIQUE", "COUNTUNIQUEIFS",
+        "IF", "SE", "IFS", "SES", "IFERROR", "SEERRO", "IFNA", "SE.ND", "AND", "E", "OR", "OU", "NOT", "NAO",
+        "SUMIF", "SOMASE", "SUMIFS", "SOMASES", "SUMPRODUCT", "SOMARPRODUTO",
+        "COUNTIF", "CONT.SE", "COUNTIFS", "CONT.SES", "QUERY", "FILTER", "FILTRO", "SORT", "ORDENAR",
+        "UNIQUE", "UNICO", "ARRAYFORMULA", "MIN", "MINIMO", "MAX", "MAXIMO", "MINIFS", "MAXIFS",
+        "ROUND", "ARRED", "ROUNDUP", "ARREDONDAR.PARA.CIMA", "ROUNDDOWN", "ARREDONDAR.PARA.BAIXO", "ABS",
+        "INDEX", "INDICE", "MATCH", "CORRESP", "VLOOKUP", "PROCV", "HLOOKUP", "PROCH", "XLOOKUP", "PROCX",
+        "SUBTOTAL", "SMALL", "MENOR", "LARGE", "MAIOR", "TEXT", "TEXTO", "VALUE", "VALOR",
+        "DATE", "DATA", "TODAY", "HOJE", "YEAR", "ANO", "MONTH", "MES", "DAY", "DIA",
+        "EOMONTH", "FIMMES", "CONCAT", "CONCATENATE", "CONCATENAR", "TEXTJOIN", "JOIN", "SPLIT",
+        "TRIM", "ARRUMAR", "UPPER", "MAIUSCULA", "LOWER", "MINUSCULA", "PROPER", "PRI.MAIUSCULA",
+        "ROW", "LIN", "ROWS", "LINHAS", "COLUMN", "COL", "COLUMNS", "COLUNAS");
     private static final List<Object> EXPENSE_HEADERS = List.of("ID do lançamento", "Data", "Negócio", "Contexto",
         "Valor", "Moeda", "Categoria", "Descrição", "Pagador");
 
@@ -55,6 +79,261 @@ public class GoogleFinanceSpreadsheetGateway {
         ensureSpreadsheet();
         return spreadsheetUrl();
     }
+
+    /** Creates a new, app-owned tab with headers and optional typed values or local formulas. */
+    public SpreadsheetTab createSpreadsheetTab(String title, List<String> headers, List<SpreadsheetCell> cells) {
+        String safeTitle = validateTabTitle(title);
+        if (headers == null || headers.isEmpty() || headers.size() > MAX_CUSTOM_TAB_COLUMNS
+            || headers.stream().anyMatch(header -> header == null || header.isBlank() || header.length() > 100))
+            throw new IllegalArgumentException("Informe de 1 a 26 cabeçalhos curtos para a nova aba.");
+        if (cells == null || cells.size() > MAX_CUSTOM_TAB_CELLS)
+            throw new IllegalArgumentException("A nova aba aceita até 40 células adicionais.");
+
+        Map<CellAddress, Map<String, Object>> values = new HashMap<>();
+        for (int column = 0; column < headers.size(); column++)
+            values.put(new CellAddress(0, column), Map.of("stringValue", headers.get(column).strip()));
+
+        int rowCount = 1;
+        int columnCount = headers.size();
+        int formulaCount = 0;
+        for (SpreadsheetCell cell : cells) {
+            if (cell == null) throw new IllegalArgumentException("Uma célula da aba está vazia.");
+            boolean hasValue = cell.value() != null;
+            boolean hasFormula = cell.formula() != null;
+            if (hasValue == hasFormula)
+                throw new IllegalArgumentException("Cada célula deve conter um texto ou uma fórmula, nunca ambos.");
+            if (hasValue && cell.value().length() > 500)
+                throw new IllegalArgumentException("O valor de cada célula está limitado a 500 caracteres.");
+            if (hasFormula) {
+                validateLocalFormula(cell.formula());
+                if (cell.valueType() != null)
+                    throw new IllegalArgumentException("Uma fórmula não deve ter tipo de valor.");
+            }
+
+            CellAddress address = parseCellAddress(cell.cell());
+            if (address.row() == 0 && address.column() < headers.size())
+                throw new IllegalArgumentException("Uma célula adicional não pode substituir os cabeçalhos.");
+            Map<String, Object> enteredValue = hasFormula
+                ? Map.of("formulaValue", cell.formula().strip())
+                : spreadsheetValue(cell.value(), cell.valueType());
+            if (values.putIfAbsent(address, enteredValue) != null)
+                throw new IllegalArgumentException("Há duas informações para a mesma célula.");
+            rowCount = Math.max(rowCount, address.row() + 1);
+            columnCount = Math.max(columnCount, address.column() + 1);
+            if (hasFormula) formulaCount++;
+        }
+        if (rowCount > MAX_CUSTOM_TAB_ROWS || columnCount > MAX_CUSTOM_TAB_COLUMNS)
+            throw new IllegalArgumentException("A aba de teste fica limitada às linhas 1–2000 e colunas A–Z.");
+
+        String spreadsheetId = ensureSpreadsheet();
+        String token = oauth.accessToken(SCOPE);
+        List<JsonNode> existingSheets = sheetProperties(getSpreadsheet(spreadsheetId, token));
+        boolean titleExists = existingSheets.stream().anyMatch(sheet ->
+            safeTitle.equalsIgnoreCase(sheet.path("title").asString("")));
+        if (titleExists)
+            throw new IllegalArgumentException("Já existe uma aba com esse nome. Não alterei a aba existente; escolha outro nome.");
+        if (existingSheets.size() >= 200)
+            throw new IllegalStateException("A planilha atingiu o limite operacional de abas.");
+
+        int newSheetId = nextSheetId(existingSheets);
+        List<Map<String, Object>> requests = List.of(
+            addSheetRequest(safeTitle, existingSheets.size(), newSheetId, rowCount, columnCount),
+            updateCellsRequest(newSheetId, rowCount, columnCount, values),
+            headerStyleRequest(newSheetId, headers.size()));
+        batchUpdate(spreadsheetId, token, requests);
+        return new SpreadsheetTab(safeTitle, spreadsheetUrl(), formulaCount);
+    }
+
+    /** Lists only tabs in the app-owned finance workbook. */
+    public SpreadsheetReadResult listSpreadsheetTabs() {
+        FinanceSpreadsheetConfigService.Config current = config.get();
+        if (!"READY".equals(current.status()))
+            throw new IllegalStateException("A planilha financeira ainda não foi criada.");
+        List<String> titles = sheetProperties(getSpreadsheet(current.spreadsheetId(), oauth.accessToken(SCOPE)))
+            .stream().map(sheet -> sheet.path("title").asString("")).filter(title -> !title.isBlank()).toList();
+        return new SpreadsheetReadResult(current.spreadsheetUrl(), null, null, titles, List.of(), false);
+    }
+
+    /** Reads a small, explicitly named range from a tab in the app-owned finance workbook. */
+    public SpreadsheetReadResult readSpreadsheetRange(String tab, String range) {
+        String safeTab = validateExistingTab(tab);
+        RangeAddress parsed = parseRangeAddress(range);
+        if (parsed.cells() > 200)
+            throw new IllegalArgumentException("A consulta está limitada a 200 células por vez.");
+        FinanceSpreadsheetConfigService.Config current = readyConfig();
+        requireExistingTab(current.spreadsheetId(), safeTab);
+        List<List<Object>> values = read(current.spreadsheetId(), quote(safeTab) + "!" + range.strip());
+        boolean truncated = false;
+        List<List<Object>> boundedValues = new ArrayList<>();
+        for (List<Object> row : values) {
+            List<Object> boundedRow = new ArrayList<>();
+            for (Object value : row) {
+                if (value instanceof String text && text.length() > 120) {
+                    boundedRow.add(text.substring(0, 119) + "…");
+                    truncated = true;
+                } else boundedRow.add(value);
+            }
+            boundedValues.add(List.copyOf(boundedRow));
+        }
+        return new SpreadsheetReadResult(current.spreadsheetUrl(), safeTab, range.strip(), List.of(),
+            List.copyOf(boundedValues), truncated);
+    }
+
+    /** Performs local validation before an edit is presented for approval. */
+    public void validateSpreadsheetEdit(SpreadsheetEdit edit) {
+        if (edit == null || edit.operation() == null)
+            throw new IllegalArgumentException("Operação da planilha ausente.");
+        switch (edit.operation().strip().toLowerCase(Locale.ROOT)) {
+            case "create_tab" -> {
+                validateTabTitle(edit.title());
+                if (edit.headers() == null || edit.headers().isEmpty() || edit.headers().size() > MAX_CUSTOM_TAB_COLUMNS
+                    || edit.headers().stream().anyMatch(header -> header == null || header.isBlank() || header.length() > 100))
+                    throw new IllegalArgumentException("Informe de 1 a 26 cabeçalhos curtos para a nova aba.");
+                Map<CellAddress, Map<String, Object>> cells = validateCells(edit.cells(), edit.headers().size());
+                int maxRow = cells.keySet().stream().mapToInt(CellAddress::row).max().orElse(0) + 1;
+                int maxColumn = Math.max(edit.headers().size(), cells.keySet().stream()
+                    .mapToInt(CellAddress::column).max().orElse(-1) + 1);
+                if (maxRow > MAX_CUSTOM_TAB_ROWS || maxColumn > MAX_CUSTOM_TAB_COLUMNS)
+                    throw new IllegalArgumentException("A nova aba fica limitada às linhas 1–2000 e colunas A–Z.");
+            }
+            case "write_cells" -> {
+                validateExistingTab(edit.tab());
+                requireEditableTab(edit.tab());
+                if (edit.cells() == null || edit.cells().isEmpty() || edit.cells().size() > MAX_CUSTOM_TAB_CELLS)
+                    throw new IllegalArgumentException("Informe de 1 a 40 células para atualizar por vez.");
+                validateCells(edit.cells(), 0);
+            }
+            case "clear_range" -> {
+                validateExistingTab(edit.tab());
+                requireEditableTab(edit.tab());
+                if (parseRangeAddress(edit.range()).cells() > 500)
+                    throw new IllegalArgumentException("A limpeza está limitada a 500 células por vez.");
+            }
+            case "rename_tab" -> {
+                validateExistingTab(edit.tab());
+                validateTabTitle(edit.title());
+                requireSystemTabNotChanged(edit.tab());
+            }
+            case "delete_tab" -> {
+                validateExistingTab(edit.tab());
+                requireSystemTabNotChanged(edit.tab());
+            }
+            case "format_range" -> {
+                validateExistingTab(edit.tab());
+                if (parseRangeAddress(edit.range()).cells() > 5_000)
+                    throw new IllegalArgumentException("A formatação está limitada a 5.000 células por vez.");
+                formatFor(edit.format());
+            }
+            default -> throw new IllegalArgumentException("Operação de planilha não reconhecida.");
+        }
+    }
+
+    /** Applies one fully specified edit to the app-owned workbook after Telegram approval. */
+    public String executeSpreadsheetEdit(SpreadsheetEdit edit) {
+        validateSpreadsheetEdit(edit);
+        String operation = edit.operation().strip().toLowerCase(Locale.ROOT);
+        String spreadsheetId = ensureSpreadsheet();
+        String token = oauth.accessToken(SCOPE);
+        List<JsonNode> sheets = sheetProperties(getSpreadsheet(spreadsheetId, token));
+        switch (operation) {
+            case "create_tab" -> {
+                SpreadsheetTab created = createSpreadsheetTab(edit.title(), edit.headers(), edit.cells());
+                return "Aba “" + created.title() + "” criada" + (created.formulaCount() == 0 ? "." : " com "
+                    + created.formulaCount() + " fórmula(s).");
+            }
+            case "write_cells" -> {
+                String tab = validateExistingTab(edit.tab());
+                requireEditableTab(tab);
+                Integer sheetId = findSheetId(sheets, tab);
+                if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                if (edit.cells() == null || edit.cells().isEmpty() || edit.cells().size() > MAX_CUSTOM_TAB_CELLS)
+                    throw new IllegalArgumentException("Informe de 1 a 40 células para atualizar por vez.");
+                Map<CellAddress, Map<String, Object>> values = new HashMap<>();
+                for (SpreadsheetCell cell : edit.cells()) {
+                    if (cell == null) throw new IllegalArgumentException("Uma célula está vazia.");
+                    boolean hasValue = cell.value() != null;
+                    boolean hasFormula = cell.formula() != null;
+                    if (hasValue == hasFormula)
+                        throw new IllegalArgumentException("Cada célula deve conter um valor ou fórmula.");
+                    if (hasValue && cell.value().length() > 500)
+                        throw new IllegalArgumentException("O texto de cada célula está limitado a 500 caracteres.");
+                    if (hasFormula) {
+                        validateLocalFormula(cell.formula());
+                        if (cell.valueType() != null)
+                            throw new IllegalArgumentException("Uma fórmula não deve ter tipo de valor.");
+                    }
+                    CellAddress address = parseCellAddress(cell.cell());
+                    Map<String, Object> value = hasFormula
+                        ? Map.of("formulaValue", cell.formula().strip())
+                        : spreadsheetValue(cell.value(), cell.valueType());
+                    if (values.putIfAbsent(address, value) != null)
+                        throw new IllegalArgumentException("Há duas informações para a mesma célula.");
+                }
+                int maxRow = values.keySet().stream().mapToInt(CellAddress::row).max().orElse(0) + 1;
+                int maxColumn = values.keySet().stream().mapToInt(CellAddress::column).max().orElse(0) + 1;
+                ensureGridSize(spreadsheetId, token, sheetId, maxRow, maxColumn, sheets);
+                List<Map<String, Object>> requests = new ArrayList<>();
+                values.forEach((address, value) -> requests.add(cellUpdateRequest(sheetId,
+                    address.row(), address.column(), value)));
+                batchUpdate(spreadsheetId, token, requests);
+                return values.size() + " célula(s) atualizada(s) na aba “" + tab + "”.";
+            }
+            case "clear_range" -> {
+                String tab = validateExistingTab(edit.tab());
+                requireEditableTab(tab);
+                RangeAddress parsed = parseRangeAddress(edit.range());
+                if (parsed.cells() > 500) throw new IllegalArgumentException("A limpeza está limitada a 500 células por vez.");
+                requireExistingTab(spreadsheetId, tab);
+                clear(spreadsheetId, quote(tab) + "!" + edit.range().strip());
+                return "O intervalo " + edit.range().strip() + " da aba “" + tab + "” foi limpo.";
+            }
+            case "rename_tab" -> {
+                String tab = validateExistingTab(edit.tab());
+                String newTitle = validateTabTitle(edit.title());
+                requireSystemTabNotChanged(tab);
+                if (sheets.stream().anyMatch(sheet -> newTitle.equalsIgnoreCase(sheet.path("title").asString(""))))
+                    throw new IllegalArgumentException("Já existe uma aba com esse nome.");
+                Integer sheetId = findSheetId(sheets, tab);
+                if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                batchUpdate(spreadsheetId, token, List.of(Map.of("updateSheetProperties", Map.of(
+                    "properties", Map.of("sheetId", sheetId, "title", newTitle), "fields", "title"))));
+                return "Aba renomeada de “" + tab + "” para “" + newTitle + "”.";
+            }
+            case "delete_tab" -> {
+                String tab = validateExistingTab(edit.tab());
+                requireSystemTabNotChanged(tab);
+                Integer sheetId = findSheetId(sheets, tab);
+                if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                if (sheets.size() <= 1) throw new IllegalStateException("O Google Sheets exige pelo menos uma aba.");
+                batchUpdate(spreadsheetId, token, List.of(Map.of("deleteSheet", Map.of("sheetId", sheetId))));
+                return "Aba “" + tab + "” excluída.";
+            }
+            case "format_range" -> {
+                String tab = validateExistingTab(edit.tab());
+                RangeAddress parsed = parseRangeAddress(edit.range());
+                if (parsed.cells() > 5_000) throw new IllegalArgumentException("A formatação está limitada a 5.000 células por vez.");
+                Integer sheetId = findSheetId(sheets, tab);
+                if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                ensureGridSize(spreadsheetId, token, sheetId, parsed.endRow(), parsed.endColumn(), sheets);
+                Map<String, Object> format = formatFor(edit.format());
+                batchUpdate(spreadsheetId, token, List.of(Map.of("repeatCell", Map.of(
+                    "range", Map.of("sheetId", sheetId, "startRowIndex", parsed.startRow(),
+                        "endRowIndex", parsed.endRow(), "startColumnIndex", parsed.startColumn(),
+                        "endColumnIndex", parsed.endColumn()),
+                    "cell", Map.of("userEnteredFormat", format),
+                    "fields", "userEnteredFormat(" + String.join(",", format.keySet()) + ")"))));
+                return "Formatação aplicada ao intervalo " + edit.range().strip() + " da aba “" + tab + "”.";
+            }
+            default -> throw new IllegalArgumentException("Operação de planilha não reconhecida.");
+        }
+    }
+
+    public record SpreadsheetCell(String cell, String value, String formula, String valueType) {}
+    public record SpreadsheetTab(String title, String url, int formulaCount) {}
+    public record SpreadsheetReadResult(String url, String tab, String range, List<String> tabs,
+                                        List<List<Object>> values, boolean truncated) {}
+    public record SpreadsheetEdit(String operation, String tab, String title, String range,
+                                  List<String> headers, List<SpreadsheetCell> cells, String format) {}
 
     public String syncExpense(ExpenseMetricsService.ExpenseSheetRow expense) {
         String spreadsheetId = ensureSpreadsheet();
@@ -277,6 +556,139 @@ public class GoogleFinanceSpreadsheetGateway {
         }
     }
 
+    private FinanceSpreadsheetConfigService.Config readyConfig() {
+        FinanceSpreadsheetConfigService.Config current = config.get();
+        if (!"READY".equals(current.status()) || current.spreadsheetId() == null)
+            throw new IllegalStateException("A planilha financeira ainda não foi criada.");
+        return current;
+    }
+
+    private String validateExistingTab(String tab) {
+        if (tab == null || tab.isBlank() || tab.length() > 100 || tab.matches(".*[\\p{Cntrl}].*"))
+            throw new IllegalArgumentException("Informe o nome exato da aba.");
+        return tab.strip();
+    }
+
+    private void requireExistingTab(String spreadsheetId, String tab) {
+        if (findSheetId(sheetProperties(getSpreadsheet(spreadsheetId, oauth.accessToken(SCOPE))), tab) == null)
+            throw new IllegalArgumentException("Não encontrei a aba “" + tab + "” na planilha financeira.");
+    }
+
+    private void requireEditableTab(String tab) {
+        if (CATEGORIES_TAB.equalsIgnoreCase(tab))
+            throw new IllegalArgumentException("A aba Categorias é usada internamente para manter a relação entre categorias e abas.");
+    }
+
+    private void requireSystemTabNotChanged(String tab) {
+        if (SUMMARY_TAB.equalsIgnoreCase(tab) || CATEGORIES_TAB.equalsIgnoreCase(tab))
+            throw new IllegalArgumentException("As abas Resumo e Categorias são estruturais e não podem ser renomeadas ou excluídas.");
+    }
+
+    private void ensureGridSize(String spreadsheetId, String token, int sheetId, int requiredRows,
+                                int requiredColumns, List<JsonNode> sheets) {
+        JsonNode target = sheets.stream().filter(sheet -> sheet.path("sheetId").asInt(-1) == sheetId)
+            .findFirst().orElseThrow(() -> new IllegalArgumentException("Não encontrei a aba na planilha."));
+        int currentRows = target.path("gridProperties").path("rowCount").asInt(1_000);
+        int currentColumns = target.path("gridProperties").path("columnCount").asInt(26);
+        int rows = Math.max(currentRows, requiredRows);
+        int columns = Math.max(currentColumns, requiredColumns);
+        if (rows == currentRows && columns == currentColumns) return;
+        batchUpdate(spreadsheetId, token, List.of(Map.of("updateSheetProperties", Map.of(
+            "properties", Map.of("sheetId", sheetId,
+                "gridProperties", Map.of("rowCount", rows, "columnCount", columns)),
+            "fields", "gridProperties.rowCount,gridProperties.columnCount"))));
+    }
+
+    private static Map<String, Object> formatFor(String format) {
+        if (format == null) throw new IllegalArgumentException("Informe a formatação desejada.");
+        return switch (format.strip().toUpperCase(Locale.ROOT)) {
+            case "HEADER" -> Map.of("backgroundColor", Map.of("red", 0.09, "green", 0.20, "blue", 0.36),
+                "textFormat", Map.of("foregroundColor", Map.of("red", 1.0, "green", 1.0, "blue", 1.0), "bold", true),
+                "verticalAlignment", "MIDDLE");
+            case "BOLD" -> Map.of("textFormat", Map.of("bold", true));
+            case "CURRENCY_BRL" -> Map.of("numberFormat", Map.of("type", "CURRENCY", "pattern", "R$ #,##0.00"));
+            case "DATE" -> Map.of("numberFormat", Map.of("type", "DATE", "pattern", "dd/MM/yyyy"));
+            case "NUMBER" -> Map.of("numberFormat", Map.of("type", "NUMBER", "pattern", "#,##0.00"));
+            default -> throw new IllegalArgumentException("Formatação não reconhecida. Use HEADER, BOLD, CURRENCY_BRL, DATE ou NUMBER.");
+        };
+    }
+
+    private static Map<String, Object> spreadsheetValue(String value, String valueType) {
+        if (value == null) throw new IllegalArgumentException("Informe o valor da célula.");
+        String type = valueType == null || valueType.isBlank() ? "TEXT" : valueType.strip().toUpperCase(Locale.ROOT);
+        return switch (type) {
+            case "TEXT" -> Map.of("stringValue", value);
+            case "NUMBER" -> {
+                String normalized = value.strip().replaceAll("(?i)R\\$|\\s", "");
+                if (normalized.contains(",") && normalized.contains("."))
+                    normalized = normalized.replace(".", "").replace(',', '.');
+                else if (normalized.contains(",")) normalized = normalized.replace(',', '.');
+                try {
+                    yield Map.of("numberValue", new BigDecimal(normalized));
+                } catch (NumberFormatException invalid) {
+                    throw new IllegalArgumentException("Valor numérico inválido. Use, por exemplo, 1250,50.");
+                }
+            }
+            case "DATE" -> {
+                try {
+                    long serial = java.time.LocalDate.parse(value.strip()).toEpochDay() + 25_569L;
+                    yield Map.of("numberValue", serial);
+                } catch (java.time.format.DateTimeParseException invalid) {
+                    throw new IllegalArgumentException("A data deve usar o formato AAAA-MM-DD.");
+                }
+            }
+            case "BOOLEAN" -> {
+                if (!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value))
+                    throw new IllegalArgumentException("O valor booleano deve ser true ou false.");
+                yield Map.of("boolValue", Boolean.parseBoolean(value));
+            }
+            default -> throw new IllegalArgumentException("Tipo de célula não reconhecido. Use TEXT, NUMBER, DATE ou BOOLEAN.");
+        };
+    }
+
+    private static Map<CellAddress, Map<String, Object>> validateCells(List<SpreadsheetCell> cells, int headerColumns) {
+        if (cells == null || cells.size() > MAX_CUSTOM_TAB_CELLS)
+            throw new IllegalArgumentException("A operação aceita até 40 células adicionais.");
+        Map<CellAddress, Map<String, Object>> values = new HashMap<>();
+        for (SpreadsheetCell cell : cells) {
+            if (cell == null) throw new IllegalArgumentException("Uma célula está vazia.");
+            boolean hasValue = cell.value() != null;
+            boolean hasFormula = cell.formula() != null;
+            if (hasValue == hasFormula)
+                throw new IllegalArgumentException("Cada célula deve conter um valor ou fórmula.");
+            if (hasValue && cell.value().length() > 500)
+                throw new IllegalArgumentException("O texto de cada célula está limitado a 500 caracteres.");
+            if (hasFormula) {
+                validateLocalFormula(cell.formula());
+                if (cell.valueType() != null)
+                    throw new IllegalArgumentException("Uma fórmula não deve ter tipo de valor.");
+            }
+            CellAddress address = parseCellAddress(cell.cell());
+            if (address.row() == 0 && address.column() < headerColumns)
+                throw new IllegalArgumentException("Uma célula adicional não pode substituir os cabeçalhos.");
+            Map<String, Object> enteredValue = hasFormula
+                ? Map.of("formulaValue", cell.formula().strip())
+                : spreadsheetValue(cell.value(), cell.valueType());
+            if (values.putIfAbsent(address, enteredValue) != null)
+                throw new IllegalArgumentException("Há duas informações para a mesma célula.");
+        }
+        return values;
+    }
+
+    private static RangeAddress parseRangeAddress(String range) {
+        if (range == null) throw new IllegalArgumentException("Informe um intervalo como A1:D20.");
+        Matcher matcher = RANGE_ADDRESS.matcher(range.strip());
+        if (!matcher.matches()) throw new IllegalArgumentException("O intervalo deve usar notação A1, como A1:D20.");
+        CellAddress start = parseCellAddress(matcher.group(1));
+        CellAddress end = matcher.group(2) == null ? start : parseCellAddress(matcher.group(2));
+        if (end.row() < start.row() || end.column() < start.column())
+            throw new IllegalArgumentException("O final do intervalo deve vir depois do início.");
+        long cells = (long)(end.row() - start.row() + 1) * (end.column() - start.column() + 1);
+        return new RangeAddress(start.row(), start.column(), end.row() + 1, end.column() + 1, cells);
+    }
+
+    private record RangeAddress(int startRow, int startColumn, int endRow, int endColumn, long cells) {}
+
     private JsonNode getSpreadsheet(String id, String token) {
         try {
             return rest.get().uri(API + "/{id}?fields=spreadsheetId,spreadsheetUrl,sheets.properties", id)
@@ -297,18 +709,21 @@ public class GoogleFinanceSpreadsheetGateway {
     }
 
     private void styleHeader(String id, String token, int sheetId, int columns) {
+        batchUpdate(id, token, List.of(headerStyleRequest(sheetId, columns)));
+    }
+
+    private static Map<String, Object> headerStyleRequest(int sheetId, int columns) {
         Map<String, Object> color = Map.of("red", 0.09, "green", 0.20, "blue", 0.36);
         Map<String, Object> white = Map.of("red", 1.0, "green", 1.0, "blue", 1.0);
         Map<String, Object> cell = Map.of("userEnteredFormat", Map.of(
             "backgroundColor", color,
             "textFormat", Map.of("foregroundColor", white, "bold", true),
             "verticalAlignment", "MIDDLE"));
-        Map<String, Object> request = Map.of("repeatCell", Map.of(
+        return Map.of("repeatCell", Map.of(
             "range", Map.of("sheetId", sheetId, "startRowIndex", 0, "endRowIndex", 1,
                 "startColumnIndex", 0, "endColumnIndex", columns),
             "cell", cell,
             "fields", "userEnteredFormat(backgroundColor,textFormat,verticalAlignment)"));
-        batchUpdate(id, token, List.of(request));
     }
 
     private static Map<String, Object> addSheetRequest(String title, int index) {
@@ -316,6 +731,93 @@ public class GoogleFinanceSpreadsheetGateway {
             "gridProperties", Map.of("hideGridlines", true, "frozenRowCount", 1,
                 "rowCount", 2000, "columnCount", Math.max(12, EXPENSE_HEADERS.size())))));
     }
+
+    private static Map<String, Object> addSheetRequest(String title, int index, int sheetId,
+                                                        int rowCount, int columnCount) {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("title", title);
+        properties.put("index", index);
+        properties.put("sheetId", sheetId);
+        properties.put("gridProperties", Map.of("hideGridlines", true, "frozenRowCount", 1,
+            "rowCount", Math.max(2_000, rowCount), "columnCount", Math.max(12, columnCount)));
+        return Map.of("addSheet", Map.of("properties", properties));
+    }
+
+    private static Map<String, Object> updateCellsRequest(int sheetId, int rowCount, int columnCount,
+                                                          Map<CellAddress, Map<String, Object>> values) {
+        return updateCellsRequest(sheetId, 0, 0, rowCount, columnCount, values);
+    }
+
+    private static Map<String, Object> updateCellsRequest(int sheetId, int startRow, int startColumn,
+                                                          int endRow, int endColumn,
+                                                          Map<CellAddress, Map<String, Object>> values) {
+        int rowCount = endRow - startRow;
+        int columnCount = endColumn - startColumn;
+        List<Map<String, Object>> rows = new ArrayList<>(rowCount);
+        for (int row = startRow; row < endRow; row++) {
+            List<Map<String, Object>> cells = new ArrayList<>(columnCount);
+            for (int column = startColumn; column < endColumn; column++) {
+                Map<String, Object> enteredValue = values.get(new CellAddress(row, column));
+                cells.add(enteredValue == null ? Map.of() : Map.of("userEnteredValue", enteredValue));
+            }
+            rows.add(Map.of("values", cells));
+        }
+        return Map.of("updateCells", Map.of(
+            "start", Map.of("sheetId", sheetId, "rowIndex", startRow, "columnIndex", startColumn),
+            "rows", rows,
+            "fields", "userEnteredValue"));
+    }
+
+    private static Map<String, Object> cellUpdateRequest(int sheetId, int row, int column,
+                                                          Map<String, Object> value) {
+        return Map.of("updateCells", Map.of(
+            "start", Map.of("sheetId", sheetId, "rowIndex", row, "columnIndex", column),
+            "rows", List.of(Map.of("values", List.of(Map.of("userEnteredValue", value)))),
+            "fields", "userEnteredValue"));
+    }
+
+    private static String validateTabTitle(String title) {
+        if (title == null) throw new IllegalArgumentException("Informe o nome da nova aba.");
+        String cleaned = title.strip();
+        if (cleaned.isBlank() || cleaned.length() > 100 || cleaned.matches(".*[\\[\\]:*?/\\\\].*"))
+            throw new IllegalArgumentException("O nome da aba está vazio, excede 100 caracteres ou contém símbolos inválidos.");
+        return cleaned;
+    }
+
+    private static CellAddress parseCellAddress(String cell) {
+        if (cell == null) throw new IllegalArgumentException("Informe a célula no formato A1.");
+        Matcher matcher = CELL_ADDRESS.matcher(cell.strip());
+        if (!matcher.matches()) throw new IllegalArgumentException("A célula deve usar o formato A1, como J7.");
+        int column = 0;
+        for (char letter : matcher.group(1).toUpperCase(Locale.ROOT).toCharArray())
+            column = column * 26 + (letter - 'A' + 1);
+        int row = Integer.parseInt(matcher.group(2));
+        if (column > MAX_CUSTOM_TAB_COLUMNS || row > MAX_CUSTOM_TAB_ROWS)
+            throw new IllegalArgumentException("A célula deve ficar entre A1 e Z2000.");
+        return new CellAddress(row - 1, column - 1);
+    }
+
+    private static int nextSheetId(List<JsonNode> sheets) {
+        int max = -1;
+        for (JsonNode sheet : sheets) max = Math.max(max, sheet.path("sheetId").asInt(-1));
+        if (max == Integer.MAX_VALUE) throw new IllegalStateException("Não foi possível reservar o identificador da nova aba.");
+        return max + 1;
+    }
+
+    private static void validateLocalFormula(String formula) {
+        if (formula == null || !formula.startsWith("=") || formula.length() > 500
+            || formula.contains("!") || formula.contains("[") || formula.contains("]"))
+            throw new IllegalArgumentException("Use uma fórmula local de até 500 caracteres, sem referências a outras abas ou arquivos.");
+        Matcher matcher = FORMULA_FUNCTION.matcher(formula);
+        while (matcher.find()) {
+            String function = Normalizer.normalize(matcher.group(1).toUpperCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+            if (!ALLOWED_FORMULA_FUNCTIONS.contains(function))
+                throw new IllegalArgumentException("A fórmula usa uma função não permitida: " + matcher.group(1) + ".");
+        }
+    }
+
+    private record CellAddress(int row, int column) {}
 
     private static List<JsonNode> sheetProperties(JsonNode metadata) {
         List<JsonNode> result = new ArrayList<>();

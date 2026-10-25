@@ -33,6 +33,8 @@ import tools.jackson.databind.*;
 
 @Component
 public class ToolRegistry {
+    private static final Set<String> SPREADSHEET_TOOLS = Set.of("createFinancialSpreadsheet", "writeFinancialSheet",
+        "readFinancialSpreadsheet", "editFinancialSpreadsheet");
     public record Result(String name, boolean success, String message, Object data) {}
     record BusinessQuery(@NotNull UUID businessId) {}
     record TaskQuery(@NotNull TaskStatus status) {}
@@ -54,6 +56,10 @@ public class ToolRegistry {
     record GmailMessagesQuery(@NotBlank @Size(max=40) String receivedAtOrAfter,
                               @NotBlank @Size(max=40) String receivedBefore,
                               @Min(1) @Max(20) int maxResults) {}
+    record SpreadsheetReadQuery(@NotBlank String operation, String tab, String range) {}
+    record SpreadsheetEditQuery(@NotBlank String operation, String tab, String title, String range,
+                                List<String> headers,
+                                List<GoogleFinanceSpreadsheetGateway.SpreadsheetCell> cells, String format) {}
     record CalendarEventInput(@NotBlank @Size(max=200) String title,
                               @Size(max=1000) String description,
                               String startsAt,
@@ -131,9 +137,8 @@ public class ToolRegistry {
     public List<Map<String,Object>> definitions() { return definitions(0); }
     public List<Map<String,Object>> definitions(long userId) {
         return definitions.stream()
-            .filter(definition -> spreadsheetsEnabled || !Set.of("writeFinancialSheet", "createFinancialSpreadsheet")
-                .contains(definition.get("name")))
-            .filter(definition -> userId > 0 || !"createFinancialSpreadsheet".equals(definition.get("name")))
+            .filter(definition -> spreadsheetsEnabled || !SPREADSHEET_TOOLS.contains(definition.get("name")))
+            .filter(definition -> userId > 0 || !SPREADSHEET_TOOLS.contains(definition.get("name")))
             .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
                 .contains(definition.get("name")))
             .filter(definition -> reminderToolsEnabled || !"createReminder".equals(definition.get("name")))
@@ -155,10 +160,10 @@ public class ToolRegistry {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
         if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
             return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
-        if (!spreadsheetsEnabled && Set.of("createFinancialSpreadsheet", "writeFinancialSheet").contains(call.name()))
+        if (!spreadsheetsEnabled && SPREADSHEET_TOOLS.contains(call.name()))
             return failure(call.name(),"A integração financeira com planilhas ainda está desligada.");
-        if ("createFinancialSpreadsheet".equals(call.name()) && userId <= 0)
-            return failure(call.name(),"Só o usuário Telegram autorizado pode criar a planilha financeira.");
+        if (SPREADSHEET_TOOLS.contains(call.name()) && userId <= 0)
+            return failure(call.name(),"Só o usuário Telegram autorizado pode acessar a planilha financeira.");
         if ("createReminder".equals(call.name()) && !reminderToolsEnabled)
             return failure(call.name(),"A criação de lembretes pelo bot está temporariamente desabilitada.");
         if ("createReminder".equals(call.name()) && userId <= 0)
@@ -198,6 +203,9 @@ public class ToolRegistry {
                     if (expenses.findAllById(ids).size()!=ids.size())
                         return failure(call.name(),"Uma ou mais despesas não foram encontradas; nada foi enviado.");
                     parameters=mapper.writeValueAsString(Map.of("expenseIds",ids.stream().map(UUID::toString).toList()));
+                } else if ("editFinancialSpreadsheet".equals(call.name())) {
+                    SpreadsheetEditQuery query=validatedSpreadsheetEdit(args);
+                    parameters=serializeSpreadsheetEdit(query);
                 } else {
                     return failure(call.name(),"Esta ação ainda não possui executor disponível.");
                 }
@@ -227,6 +235,7 @@ public class ToolRegistry {
                         LocalDateTime.parse(query.dueAt()), query.timeZone()));
                 }
                 case "createFinancialSpreadsheet" -> financeSpreadsheets.createFinancialSpreadsheet();
+                case "readFinancialSpreadsheet" -> readFinancialSpreadsheet(validated(args, SpreadsheetReadQuery.class));
                 case "listBusinesses" -> businesses.list(0);
                 case "resolveBusiness" -> {
                     var query=validated(args,ResolveBusinessQuery.class);
@@ -270,6 +279,8 @@ public class ToolRegistry {
                 return new Result(call.name(),resolution.status()==BusinessResolution.Status.RESOLVED,resolution.explanation(),resolution);
             if("createFinancialSpreadsheet".equals(call.name()))
                 return new Result(call.name(),true,"Planilha financeira disponível.",result);
+            if("readFinancialSpreadsheet".equals(call.name()))
+                return new Result(call.name(),true,"Consulta concluída.",result);
             if(result instanceof br.com.gabinetedigital.finance.ExpenseMetrics)
                 return new Result(call.name(),true,"Balanço calculado sobre as despesas registradas no app.",result);
             return new Result(call.name(),true,isWrite(call.name())?"Registro salvo no banco local.":"Consulta realizada; limite de 50 registros.",result);
@@ -281,6 +292,71 @@ public class ToolRegistry {
             return failure(call.name(),"Argumentos invalidos ou operacao indisponivel. Confira os dados antes de tentar novamente.");
         }
     }
+    private Object readFinancialSpreadsheet(SpreadsheetReadQuery query) {
+        return switch (query.operation().strip().toLowerCase(Locale.ROOT)) {
+            case "list_tabs" -> financeSpreadsheets.listSpreadsheetTabs();
+            case "read_range" -> {
+                if (query.tab() == null || query.range() == null)
+                    throw new IllegalArgumentException("Para ler dados, informe a aba e o intervalo A1.");
+                yield financeSpreadsheets.readSpreadsheetRange(query.tab(), query.range());
+            }
+            default -> throw new IllegalArgumentException("Consulta de planilha não reconhecida.");
+        };
+    }
+
+    private SpreadsheetEditQuery validatedSpreadsheetEdit(JsonNode args) {
+        SpreadsheetEditQuery query=validated(args,SpreadsheetEditQuery.class);
+        String operation=query.operation().strip().toLowerCase(Locale.ROOT);
+        if (!Set.of("create_tab","write_cells","clear_range","rename_tab","delete_tab","format_range").contains(operation))
+            throw new IllegalArgumentException("Operação de planilha não reconhecida.");
+        List<String> headers=query.headers()==null?List.of():query.headers();
+        List<GoogleFinanceSpreadsheetGateway.SpreadsheetCell> cells=query.cells()==null?List.of():query.cells();
+        SpreadsheetEditQuery normalized=switch(operation) {
+            case "create_tab" -> new SpreadsheetEditQuery(operation,null,query.title(),null,headers,cells,null);
+            case "write_cells" -> new SpreadsheetEditQuery(operation,query.tab(),null,null,List.of(),cells,null);
+            case "clear_range" -> new SpreadsheetEditQuery(operation,query.tab(),null,query.range(),List.of(),List.of(),null);
+            case "rename_tab" -> new SpreadsheetEditQuery(operation,query.tab(),query.title(),null,List.of(),List.of(),null);
+            case "delete_tab" -> new SpreadsheetEditQuery(operation,query.tab(),null,null,List.of(),List.of(),null);
+            case "format_range" -> new SpreadsheetEditQuery(operation,query.tab(),null,query.range(),List.of(),List.of(),query.format());
+            default -> throw new IllegalArgumentException("Operação de planilha não reconhecida.");
+        };
+        financeSpreadsheets.validateSpreadsheetEdit(new GoogleFinanceSpreadsheetGateway.SpreadsheetEdit(
+            normalized.operation(),normalized.tab(),normalized.title(),normalized.range(),normalized.headers(),
+            normalized.cells(),normalized.format()));
+        return normalized;
+    }
+
+    private String serializeSpreadsheetEdit(SpreadsheetEditQuery query) {
+        var root=mapper.createObjectNode();
+        root.put("operation",query.operation());
+        putNullable(root,"tab",query.tab());
+        putNullable(root,"title",query.title());
+        putNullable(root,"range",query.range());
+        putNullable(root,"format",query.format());
+        var headers=mapper.createArrayNode();
+        query.headers().forEach(headers::add);
+        root.set("headers",headers);
+        var cells=mapper.createArrayNode();
+        for (var cell:query.cells()) {
+            var item=mapper.createObjectNode();
+            if (cell==null) {
+                item.putNull("cell"); item.putNull("value"); item.putNull("formula"); item.putNull("valueType");
+            } else {
+                putNullable(item,"cell",cell.cell());
+                putNullable(item,"value",cell.value());
+                putNullable(item,"formula",cell.formula());
+                putNullable(item,"valueType",cell.valueType());
+            }
+            cells.add(item);
+        }
+        root.set("cells",cells);
+        return mapper.writeValueAsString(root);
+    }
+
+    private static void putNullable(tools.jackson.databind.node.ObjectNode object, String name, String value) {
+        if (value == null) object.putNull(name); else object.put(name,value);
+    }
+
     private CalendarEventInput normalizeCalendarEvent(CalendarEventInput input) {
         if (input.description()!=null && input.description().length()>1000)
             throw new IllegalArgumentException("Descrição do evento excede o limite.");

@@ -53,6 +53,10 @@ Um teste real OpenAI foi feito em instancia e banco separados do ambiente do usu
 
 A memoria nao cria automaticamente preferencias permanentes nem substitui consultas atualizadas ao banco.
 
+## Seguranca do banco
+
+Em 24/10/2026, RLS foi habilitado e forçado nas 27 tabelas do schema `public`, com política de acesso para `gabinete_bot`, o papel JDBC privado da aplicação. Os privilégios de tabela e sequência de `anon` e `authenticated` foram revogados; privilégios padrão futuros foram restringidos. A consulta de validação confirmou RLS ativo para o papel do backend, sem remover seu acesso. O Supabase Security Advisor retornou sem alertas. A migração Flyway V22 mantém a configuração em futuras implantações; precisa ser incluída no próximo deploy do Render.
+
 ## Nomes alternativos de negocios implementados
 
 - Negocios tem nomes normalizados e ate 20 apelidos explicitos, preservando a grafia original para exibicao.

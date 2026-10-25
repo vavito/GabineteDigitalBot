@@ -8,7 +8,7 @@ Este guia configura Gmail e Google Agenda no serviço Render `gabinete-digital-b
 - **Agenda:** consulta eventos do calendário padrão. O cliente pode pedir a criação de um evento, mas o app só envia a criação depois de aprovação explícita no Telegram. O app não altera nem apaga eventos.
 - **Tarefas:** quando `GOOGLE_TASKS_ENABLED=true`, cria, consulta e conclui itens na lista padrão do Google Tasks. Criar é automático; concluir continua exigindo aprovação no Telegram. O prazo é somente uma data, sem horário exato.
 - **Planilha financeira:** depois de autorização adicional, o app cria um arquivo financeiro próprio na conta Google conectada e exporta somente despesas selecionadas e aprovadas pelo usuário no Telegram. O arquivo terá as abas `Resumo`, `Categorias` e uma aba para cada categoria registrada. O escopo `drive.file` limita o app a arquivos que ele criou ou que o usuário abriu explicitamente com ele; o app não lista nem lê outras planilhas.
-- **IA e armazenamento:** em uma consulta feita por conversa, remetente, assunto e trecho curto podem entrar no histórico persistido e ser enviados à OpenAI para responder ao pedido do usuário. O resumo diário atual não usa LLM, mas persiste um snapshot que contém os trechos e pode entregá-los no Telegram. Ele permanece desligado até decidir a retenção D8 e obter concordância informada do cliente sobre esse fluxo.
+- **IA e armazenamento:** em uma consulta feita por conversa, remetente, assunto e trecho curto podem entrar no histórico persistido e ser enviados à OpenAI para responder ao pedido do usuário. O cliente aprovou expurgo após sete dias para trechos de e-mail e conteúdo derivado em conversas, snapshots e entregas armazenadas pelo app; o código existe na V23 e precisa ser implantado e validado. O resumo diário atual não usa LLM, mas persiste um snapshot que contém os trechos e pode entregá-los no Telegram. Ele permanece desligado até o expurgo e a comunicação sobre uso dos dados Google serem concluídos. O expurgo local não apaga mensagens já entregues no Telegram, registros do provedor OpenAI nem cópias preservadas em backups (até 30 dias).
 
 O Google classifica `gmail.readonly` como escopo restrito. O caso de uso de resumo generativo para produtividade é permitido pela política do Gmail, mas usar a API por um servidor que recebe, guarda ou transmite esses dados pode exigir verificação OAuth e avaliação anual de segurança CASA. O Google tem exceção de verificação para uso pessoal com poucos usuários, mas isso não elimina o dever de cumprir a política de dados. Antes de produção contínua, confirmar no Console/Google a aplicabilidade da avaliação ao modelo de uso deste cliente e considerar o custo do avaliador independente. No modo **Testing**, autorizações para esses escopos expiram em sete dias.
 
@@ -69,7 +69,7 @@ $rng.Dispose()
 
 A chave Base64 não deve ser alterada depois de conectar a conta: ela é necessária para descriptografar os tokens persistidos. Se a chave for perdida, será preciso desconectar e autorizar novamente.
 
-Salve as variáveis. A aplicação executa as migrações Flyway pendentes no startup. Esta versão inclui `V20` (estado da planilha financeira) e `V21` (recibos de alertas do Calendar), além de `V19` para OAuth. Como uma migração anterior não foi aplicada automaticamente em um deploy, confira o histórico no banco antes de ativar as novas flags. Mantenha `GOOGLE_TASKS_ENABLED=false` até habilitar a API e o cliente autorizar o escopo. Mantenha `GOOGLE_SHEETS_ENABLED=false` enquanto a exportação não for validada. O resumo automático segue separado e desligado até resolver a retenção D8.
+Salve as variáveis. A aplicação executa as migrações Flyway pendentes no startup. Esta versão inclui `V19` para OAuth, `V20` (estado da planilha financeira), `V21` (recibos de alertas do Calendar), `V22` (RLS) e `V23` (expiração de conteúdo Gmail). Como uma migração anterior não foi aplicada automaticamente em um deploy, confira o histórico no banco antes de ativar as novas flags. Mantenha `GOOGLE_TASKS_ENABLED=false` até habilitar a API e o cliente autorizar o escopo. Mantenha `GOOGLE_SHEETS_ENABLED=false` enquanto a exportação não for validada. O resumo automático segue desligado até implantar/validar V23 e resolver a transparência D8.
 
 ## 3. Gerar e enviar o link de autorização
 
@@ -101,7 +101,7 @@ Faça estas etapas nesta ordem para o serviço Render existente:
 ```sql
 SELECT version, description, success, installed_on
 FROM flyway_schema_history
-WHERE version IN ('20', '21')
+WHERE version IN ('20', '21', '22', '23')
 ORDER BY version;
 ```
 
@@ -113,18 +113,18 @@ ORDER BY version;
 | --- | --- | --- |
 | `DOCUMENT_EXTRACTION_ENABLED` | `true` | Analisa fotos JPEG/PNG de acordo com a legenda e o contexto. Requer anexos e armazenamento Supabase já configurados. |
 | `GOOGLE_TASKS_ENABLED` | `true` após a nova autorização | Publica criação, consulta e conclusão aprovada de tarefas no Google Tasks. |
-| `TELEGRAM_NOTIFICATIONS_ENABLED` | `false` até habilitar RLS no Supabase e validar D7 | Ativa avisos do Calendar perto de 30 minutos antes e entrega lembretes já agendados. |
-| `REMINDER_TOOLS_ENABLED` | `false` até habilitar RLS no Supabase e validar D7 | Publica a criação de lembretes pontuais por linguagem natural no bot. |
+| `TELEGRAM_NOTIFICATIONS_ENABLED` | `false` até a validação operacional das janelas aprovadas em D7 | Ativa avisos do Calendar perto de 30 minutos antes e entrega lembretes já agendados. |
+| `REMINDER_TOOLS_ENABLED` | `false` até a validação operacional das janelas aprovadas em D7 | Publica a criação de lembretes pontuais por linguagem natural no bot. |
 
    As três flags acima são desligadas no Blueprint por padrão. No serviço já criado, defina-as no Environment do Render; `sync: false` no `render.yaml` não preenche variáveis de um serviço existente.
-5. Mantenha `TELEGRAM_NOTIFICATIONS_ENABLED=false` e `REMINDER_TOOLS_ENABLED=false` até corrigir RLS no Supabase e validar a política de atrasos D7. Depois disso, confirme que `TELEGRAM_ENABLED`, `TELEGRAM_WORKER_ENABLED` e `TELEGRAM_SEND_ENABLED` continuam `true`; o sender é necessário para mensagens proativas.
+5. Mantenha `TELEGRAM_NOTIFICATIONS_ENABLED=false` e `REMINDER_TOOLS_ENABLED=false` até validar operacionalmente as janelas D7 aprovadas e as decisões restantes de ciência/escalonamento. RLS já está ativo e forçado nas tabelas públicas do Supabase. Depois da validação, confirme que `TELEGRAM_ENABLED`, `TELEGRAM_WORKER_ENABLED` e `TELEGRAM_SEND_ENABLED` continuam `true`; o sender é necessário para mensagens proativas.
 6. Faça um teste real de cada fluxo: envie uma foto com um pedido específico, crie e consulte uma tarefa, teste a aprovação de conclusão e coloque um evento com horário no Calendar para verificar o alerta. O aviso é aproximado e pode ser perdido se o serviço ficar fora durante toda a janela de atraso.
 
 Antes de ligar `TELEGRAM_NOTIFICATIONS_ENABLED`, verifique se há lembretes ou resumos antigos aguardando envio. A consulta atual encontrou zero notificações agendadas; valide novamente depois de proteger RLS.
 
-O resumo diário das 07h exige `SUMMARY_ENABLED=true`. Ele permanece desligado até a decisão D8 sobre retenção de trechos de e-mail nos snapshots. A integração de planilhas é independente: deixe `GOOGLE_SHEETS_ENABLED=false` até a validação financeira e a autorização necessária.
+O resumo diário das 07h exige `SUMMARY_ENABLED=true`. Ele permanece desligado até implantar e validar o expurgo D8 de sete dias e informar ao cliente como os trechos Google são usados. A integração de planilhas é independente: deixe `GOOGLE_SHEETS_ENABLED=false` até a validação financeira e a autorização necessária.
 
-O prazo do Google Tasks é somente uma data, sem horário. O código agora inclui `createReminder` para pedidos como “me lembre daqui a 2 minutos”, independente do Google Tasks. A ferramenta fica desligada com `REMINDER_TOOLS_ENABLED=false` até proteger as tabelas públicas do Supabase com RLS; a entrega também requer `TELEGRAM_NOTIFICATIONS_ENABLED=true` e a validação das regras D7.
+O prazo do Google Tasks é somente uma data, sem horário. O código agora inclui `createReminder` para pedidos como “me lembre daqui a 2 minutos”, independente do Google Tasks. A ferramenta permanece desligada com `REMINDER_TOOLS_ENABLED=false` até a validação operacional de D7; a entrega também requer `TELEGRAM_NOTIFICATIONS_ENABLED=true`.
 
 ## 5. Piloto controlado
 
@@ -132,7 +132,7 @@ O prazo do Google Tasks é somente uma data, sem horário. O código agora inclu
 2. Com o usuário Telegram autorizado, teste uma pergunta de leitura da Agenda e uma pergunta sobre e-mails recentes.
 3. Peça a criação de um compromisso na Agenda. Confira o título, a data e o horário sugeridos; aprove no botão do Telegram e confirme o evento no Google Agenda. O lembrete Telegram perto de 30 minutos antes depende de `TELEGRAM_NOTIFICATIONS_ENABLED=true` e da migração V21.
 4. Para a primeira exportação financeira, coloque `GOOGLE_SHEETS_ENABLED=true`, peça ao bot para exportar uma despesa e aprove a proposta. O app cria o arquivo na conta Google conectada e envia o link após concluir a fila.
-5. Só habilite o resumo automático depois de resolver D8, revisar a retenção do histórico e informar ao cliente que Gmail/Agenda podem alimentar a OpenAI para responder às solicitações.
+5. Só habilite o resumo automático depois de implantar e validar o expurgo de sete dias, revisar a retenção geral do histórico e informar ao cliente que trechos de Gmail podem aparecer nas respostas e no resumo; trechos usados em respostas podem ser enviados à OpenAI.
 6. Antes de manter o serviço para além do piloto, definir se o app continuará em uso pessoal/teste ou se será submetido à publicação e verificação OAuth requeridas. Testing expira o consentimento em sete dias.
 
 ## Limites implementados

@@ -78,7 +78,7 @@ O pedido atual confirma o resumo diário às 07h. Outros relatórios recorrentes
 - Como registrar rateios e transferências sem duplicar o balanço.
 - Layout/compartilhamento da planilha pessoal e confirmação da proposta de PostgreSQL como fonte canônica dos novos dados de negócios, com Google Sheets como espelho sob pedido.
 - O escopo OAuth de planilha `drive.file` e a Sheets API precisam ser habilitados; o cliente deve autorizar novamente antes da primeira exportação.
-- Quais métricas entram no resumo das 07h e qual comportamento espera quando o serviço voltar depois do horário. A janela provisória de atraso está em D7 e não deve ser tratada como política aprovada.
-- Política D8 de retenção dos dados financeiros e de comprovantes antes de ligar rotinas automáticas que incluam dados Google.
+- Quais métricas entram no resumo das 07h. O cliente aprovou as janelas de atraso D7: resumo até antes das 13h no mesmo dia, lembrete pontual até 1h atrasado e aviso do Calendar até 3min após o marco de 30min.
+- Implantar e validar a retenção aprovada de sete dias para trechos de e-mail e conteúdo derivado; definir retenção de dados financeiros/conversas e confirmar a transparência do uso Google antes de ligar rotinas automáticas que incluam esses dados. Backups podem reter cópias por até 30 dias.
 
 Drive e Projuris continuam fora deste primeiro escopo financeiro.

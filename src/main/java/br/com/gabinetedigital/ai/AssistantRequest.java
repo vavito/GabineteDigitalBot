@@ -15,5 +15,6 @@ public class AssistantRequest {
     @Column(nullable=false,length=20) public String status;
     @Column(name="created_at",nullable=false) public Instant createdAt;
     @Column(name="result_json",columnDefinition="text") public String resultJson;
+    @Column(name="email_data_expires_at") public Instant emailDataExpiresAt;
     protected AssistantRequest() {}
 }

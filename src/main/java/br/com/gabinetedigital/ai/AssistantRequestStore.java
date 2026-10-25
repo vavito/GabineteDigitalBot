@@ -1,6 +1,7 @@
 package br.com.gabinetedigital.ai;
 
 import br.com.gabinetedigital.conversation.*;
+import br.com.gabinetedigital.integration.google.GoogleEmailRetentionPolicy;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -81,6 +82,9 @@ public class AssistantRequestStore {
             || !Objects.equals(result.conversationId(),request.conversationId))
             throw new IllegalStateException("Pedido nao e o ativo desta conversa.");
         request.status=result.status(); request.resultJson=mapper.writeValueAsString(result);
+        if (result.toolResults() != null && result.toolResults().stream()
+            .anyMatch(tool -> tool.success() && "searchRecentEmails".equals(tool.name())))
+            request.emailDataExpiresAt=GoogleEmailRetentionPolicy.expiresAt(Instant.now());
         repository.saveAndFlush(request);
         messages.saveAndFlush(new ConversationMessage(request.conversationId,request.id,request.turnIndex,
             "assistant",result.text(),context.summarizeTools(result.toolResults())));

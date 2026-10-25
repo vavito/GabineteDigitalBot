@@ -36,6 +36,18 @@ public class DeliveryService {
         this.jdbc = jdbc;
     }
 
+    /** Marks a response containing Gmail-derived text for later database redaction. */
+    @Transactional
+    public void markEmailDataForExpiry(UUID id, Instant expiresAt) {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(expiresAt, "expiresAt");
+        jdbc.update("""
+            UPDATE deliveries
+            SET email_data_expires_at = COALESCE(email_data_expires_at, ?)
+            WHERE id = ?
+            """, timestamp(expiresAt), id);
+    }
+
     /** Repeated keys return the original row; reusing a key for different content is rejected. */
     @Transactional
     public DeliveryRecord create(DeliverySubmission submission) {

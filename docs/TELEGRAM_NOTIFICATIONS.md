@@ -15,7 +15,7 @@ TELEGRAM_NOTIFICATIONS_ENABLED=true
 REMINDER_TOOLS_ENABLED=true
 ```
 
-Também exige token, segredo e usuário autorizado válidos. `REMINDER_TOOLS_ENABLED` publica a ferramenta de linguagem natural; mantenha-a desligada até habilitar RLS no schema exposto e validar a política de atrasos D7. O destinatário vem exclusivamente de `TELEGRAM_ALLOWED_USER_ID`. O gateway recusa entregas destinadas a outro usuário, inclusive entregas antigas depois de uma mudança de configuração.
+Também exige token, segredo e usuário autorizado válidos. `REMINDER_TOOLS_ENABLED` publica a ferramenta de linguagem natural; RLS já está ativo no Supabase. Mantenha a flag desligada até a validação operacional das janelas aprovadas e das decisões restantes de D7. O destinatário vem exclusivamente de `TELEGRAM_ALLOWED_USER_ID`. O gateway recusa entregas destinadas a outro usuário, inclusive entregas antigas depois de uma mudança de configuração.
 
 `SUMMARY_ENABLED=true` mantém a composição de novos snapshots às 07h de São Paulo. `TELEGRAM_WORKER_ENABLED` controla o processamento de mensagens recebidas; não é necessário para consultar agendamentos já existentes. O webhook HTTPS é necessário para receber mensagens e callbacks, enquanto o envio proativo usa o Bot API.
 
@@ -23,24 +23,24 @@ Ao registrar ou atualizar o webhook, inclua `allowed_updates: ["message", "callb
 
 Desligar `TELEGRAM_NOTIFICATIONS_ENABLED` interrompe a criação de novas entregas agendadas. Entregas que já estão na fila podem continuar sendo enviadas se o sender estiver ligado; para pausar todos os envios Telegram, desligue `TELEGRAM_SEND_ENABLED`.
 
-## Atrasos — valores provisórios de desenvolvimento
+## Atrasos — política aprovada em 24/10/2026
 
-Estes valores permitem testar a implementação e ainda precisam ser validados com o cliente (D7):
+O cliente aprovou as janelas abaixo (D7). As flags de envio continuam desligadas até a validação operacional e as decisões pendentes de D7/D8:
 
 | Variável | Valor inicial | Regra |
 | --- | --- | --- |
 | `TELEGRAM_REMINDER_MAX_LATENESS` | `PT1H` | Recuperar o lembrete até uma hora após o horário agendado |
 | `TELEGRAM_SUMMARY_MAX_LATENESS` | `PT6H` | Recuperar o resumo entre 07h e antes de 13h da respectiva data local |
-| `TELEGRAM_CALENDAR_REMINDER_MAX_LATENESS` | `PT3M` | Janela de atraso do aviso enviado perto de 30 minutos antes do evento |
+| `TELEGRAM_CALENDAR_REMINDER_MAX_LATENESS` | `PT3M` | Enviar o aviso de 30 minutos até três minutos após o marco, ou seja, no máximo 27 minutos antes do evento |
 | `TELEGRAM_CALENDAR_REMINDER_POLL_DELAY_MS` | `60000` | Intervalo de consulta da Agenda para eventos próximos do marco de 30 minutos |
 
-As janelas aceitam duração ISO 8601 positiva de até sete dias. O instante exato do vencimento já é considerado expirado. A validade é baseada no horário original, inclusive em uma tentativa posterior, e não se renova após reinício.
+As janelas aceitam duração ISO 8601 positiva de até sete dias. O instante exato do vencimento já é considerado expirado. A validade é baseada no horário original, inclusive em uma tentativa posterior, e não se renova após reinício. Fora da janela, o aviso é descartado; o resumo não é transferido para o dia seguinte.
 
 Se o backend voltar fora da janela, registra `SKIPPED`, sem criar entrega. Se uma entrega vencer enquanto aguarda na fila, o dispatcher a encerra como `FAILED` antes de reservar o envio. Um envio já iniciado pode ter chegado ao provedor e não pode ser recolhido.
 
 Falhas seguras antes do envio usam a política existente de até três tentativas, com reagendamento pelo sender. Falha incerta ou reserva expirada durante envio entra em `UNKNOWN` e exige reconciliação; não há reenvio automático. Um snapshot inválido gera um registro `FAILED` para investigação sem bloquear lembretes válidos do mesmo lote.
 
-Não há repetição de alertas por falta de leitura, confirmação de ciência, escalonamento a terceiros ou lembretes recorrentes. `SENT` confirma o envio aceito pelo provedor, sem comprovar leitura. Essas escolhas permanecem em D7/S3.6.
+Não há repetição de alertas por falta de leitura, confirmação de ciência, escalonamento a terceiros ou lembretes recorrentes. `SENT` confirma o envio aceito pelo provedor, sem comprovar leitura. A política para esses comportamentos ainda precisa ser validada antes de ampliar os alertas (D7/S3.6).
 
 ## Cancelamento e estados
 

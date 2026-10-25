@@ -14,6 +14,7 @@ import br.com.gabinetedigital.documentextraction.DocumentAnalysisResult;
 import br.com.gabinetedigital.documentextraction.ImageAnalysisResult;
 import br.com.gabinetedigital.jobs.JobQueueService;
 import br.com.gabinetedigital.jobs.JobRecord;
+import br.com.gabinetedigital.integration.google.GoogleEmailRetentionPolicy;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -222,9 +223,16 @@ public class TelegramMessageWorker {
         var approval = pendingActionId.flatMap(id -> approvals.find(id, userId));
         return approval.filter(action -> action.status() == PendingActionStatus.PENDING)
             .map(action -> approvalNotifications.enqueue(action, chatId))
-            .orElseGet(() -> deliveries.create(new DeliverySubmission(
-                "telegram:assistant:update:" + updateId, "TELEGRAM", Long.toString(chatId),
-                boundedContent(reply.text()), 3)).id());
+            .orElseGet(() -> {
+                var delivery = deliveries.create(new DeliverySubmission(
+                    "telegram:assistant:update:" + updateId, "TELEGRAM", Long.toString(chatId),
+                    boundedContent(reply.text()), 3));
+                if (reply.toolResults() != null && reply.toolResults().stream()
+                    .anyMatch(tool -> tool.success() && "searchRecentEmails".equals(tool.name())))
+                    deliveries.markEmailDataForExpiry(delivery.id(),
+                        GoogleEmailRetentionPolicy.expiresAt(java.time.Instant.now()));
+                return delivery.id();
+            });
     }
 
     private static void validate(TelegramIncomingMessage message) {

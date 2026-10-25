@@ -3,6 +3,7 @@ package br.com.gabinetedigital.summary;
 import br.com.gabinetedigital.jobs.JobQueueService;
 import br.com.gabinetedigital.jobs.JobSubmission;
 import br.com.gabinetedigital.jobs.JobStatus;
+import br.com.gabinetedigital.integration.google.GoogleEmailRetentionPolicy;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -94,11 +95,13 @@ public class SummaryRunService {
             throw new IllegalArgumentException("Resumo serializado excede 1 MB.");
         jobs.complete(jobId, claimToken);
         Instant now = Instant.now();
+        Timestamp emailDataExpiresAt = Timestamp.from(GoogleEmailRetentionPolicy.expiresAt(now));
         int changed = jdbc.update("""
             update summary_runs
-            set status = 'COMPLETED', snapshot_json = ?, last_error = null, completed_at = ?, updated_at = ?
+            set status = 'COMPLETED', snapshot_json = ?, email_data_expires_at = ?,
+                last_error = null, completed_at = ?, updated_at = ?
             where job_id = ? and status = 'PROCESSING'
-            """, snapshotJson, Timestamp.from(now), Timestamp.from(now), jobId);
+            """, snapshotJson, emailDataExpiresAt, Timestamp.from(now), Timestamp.from(now), jobId);
         if (changed != 1) throw new IllegalStateException("Execucao diaria nao estava em processamento.");
         return getRequiredByJob(jobId);
     }

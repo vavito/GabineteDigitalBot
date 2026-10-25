@@ -24,6 +24,10 @@ class TelegramApprovalRoutingTests {
         approvals,notifications,mapper);
 
     private void assertApprovalRouted(List<ToolRegistry.Result> preceding) {
+        assertApprovalRouted("editFinancialSpreadsheet", preceding);
+    }
+
+    private void assertApprovalRouted(String actionName, List<ToolRegistry.Result> preceding) {
         UUID actionId=UUID.randomUUID(), deliveryId=UUID.randomUUID(), jobId=UUID.randomUUID();
         Instant now=Instant.now();
         JobRecord job=new JobRecord(jobId,TelegramWebhookService.JOB_TYPE,
@@ -32,12 +36,12 @@ class TelegramApprovalRoutingTests {
         when(jobs.reserveNext(anyString(),anyString(),any())).thenReturn(Optional.of(job));
         when(conversations.existsById(any())).thenReturn(true);
         List<ToolRegistry.Result> results=new ArrayList<>(preceding);
-        results.add(new ToolRegistry.Result("editFinancialSpreadsheet",true,"Aguardando aprovação",
+        results.add(new ToolRegistry.Result(actionName,true,"Aguardando aprovação",
             Map.of("pendingActionId",actionId.toString())));
         var reply=new AssistantResult(UUID.randomUUID(),UUID.randomUUID(),"simulated","test","COMPLETED",
             "Confira a aprovação",results,new LlmGateway.Usage(0,0,0));
         when(assistant.respond(any(),any(),eq(123L),anyString())).thenReturn(reply);
-        PendingAction action=new PendingAction(actionId,reply.requestId(),123,"editFinancialSpreadsheet",
+        PendingAction action=new PendingAction(actionId,reply.requestId(),123,actionName,
             "{}","hash",PendingActionStatus.PENDING,now,now.plusSeconds(900),null);
         when(approvals.find(actionId,123)).thenReturn(Optional.of(action));
         when(notifications.enqueue(action,123)).thenReturn(deliveryId);
@@ -62,4 +66,17 @@ class TelegramApprovalRoutingTests {
     @Test void directProposalAndFailedReadAreHandled() {
         assertApprovalRouted(List.of(new ToolRegistry.Result("readFinancialSpreadsheet",false,"Indisponível",null)));
     }
+    @Test void calendarLookupBeforeEventCreationStillQueuesApprovalButtons() {
+        assertApprovalRouted("createCalendarEvent",List.of(new ToolRegistry.Result("getCalendarEvents",true,
+            "Agenda consultada",Map.of("events",List.of()))));
+    }
+    @Test void taskLookupBeforeCompletionStillQueuesApprovalButtons() {
+        assertApprovalRouted("completeTask",List.of(new ToolRegistry.Result("listTasks",true,
+            "Tarefas consultadas",Map.of("tasks",List.of()))));
+    }
+    @Test void expenseLookupBeforeExportStillQueuesApprovalButtons() {
+        assertApprovalRouted("writeFinancialSheet",List.of(new ToolRegistry.Result("listExpenses",true,
+            "Despesas consultadas",Map.of("expenses",List.of()))));
+    }
+
 }

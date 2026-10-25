@@ -67,3 +67,13 @@ O deploy dep-dbej6n15efls73b3vjd0 publicou b7fd956 e ficou live às 19h44 em 24/
 ## Recebimento dos botões Telegram em 24/10/2026
 
 O botão de aprovação não chegava ao backend: getWebhookInfo mostrava allowed_updates contendo somente message. O registro foi corrigido para message e callback_query, preservando o segredo e sem descartar atualizações pendentes. A API confirmou a alteração e getWebhookInfo retornou os dois tipos, sem erros. A proposta createCalendarEvent existente permanecia PENDING e dentro da validade; o usuário precisa tocar novamente em Aprovar para enviar um novo callback. Nenhuma decisão foi executada pelo diagnóstico.
+
+## Blueprint independente de Environment Group (25/10/2026)
+
+O arquivo exportado `gabinete-digital-bot.env` serviu de referência para completar as 37 variáveis do serviço. O `render.yaml` declara 22 configurações públicas com `value` e 15 campos com `sync: false` para credenciais e valores específicos do serviço. Não há `fromGroup`; o arquivo exportado e o `.env` estão ignorados pelo Git e pelo Docker. Modelo, esforço, tarifas e flags operacionais passam a ter seus valores públicos versionados no Blueprint.
+
+Em um Blueprint novo, preencha os campos `sync: false` na criação. Em um serviço já criado, uma sincronização não solicita nem importa esses valores: copie os 15 campos do arquivo exportado para as variáveis individuais do serviço antes de remover o grupo. Apenas remover o vínculo com um grupo não copia as credenciais para o serviço. O callback Google também é individual, permitindo que contas antiga e nova usem URLs diferentes com o mesmo repositório.
+
+O `.env` local recebeu os valores do export, com escaping Java Properties, e os aliases DB_URL/DB_USERNAME/DB_PASSWORD foram alinhados às três configurações SPRING_DATASOURCE_* porque o `application.yaml` local usa esses placeholders. Um backup anterior fica apenas em `work/config-backups/`, ignorado pelo Git/Docker. Essa configuração local utiliza as mesmas conexões e flags do arquivo exportado; a importação não inicia o backend.
+
+Validado contra o JSON Schema oficial do Render, com 37 chaves sem duplicação, sem referências a grupos e sem divergência entre o export e o parser Java Properties. A validação estrutural não substitui o deploy no novo serviço. Após o deploy, atualizar o webhook Telegram e o callback autorizado no Google Cloud e suspender o serviço antigo na troca, conforme o plano de migração.

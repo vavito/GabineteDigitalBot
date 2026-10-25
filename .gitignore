@@ -3,6 +3,7 @@ work/
 docs/client-private/
 .env
 .env.*
+*.env
 !.env.example
 target/
 .mvn/wrapper/maven-wrapper.jar

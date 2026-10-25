@@ -1,75 +1,87 @@
+# Configuracoes publicas acompanham o arquivo exportado do Render.
+# Preencha os campos sync: false no servico; nenhum Environment Group e necessario.
+# sync: false solicita valores na criacao inicial e preserva valores de servicos existentes.
+# GOOGLE_OAUTH_REDIRECT_URI varia por servico: informe a URL da nova conta no painel.
 services:
-  - type: web
-    name: gabinete-digital-bot
-    runtime: docker
-    plan: free
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
-    healthCheckPath: /actuator/health
-    envVars:
-      - key: SERVER_ADDRESS
-        value: "0.0.0.0"
-      - key: PUBLIC_WEBHOOK_ONLY
-        value: "true"
-      - key: SUMMARY_ENABLED
-        value: "false"
-      - key: AI_PROVIDER
-        sync: false
-      - key: TELEGRAM_ENABLED
-        value: "true"
-      - key: TELEGRAM_WORKER_ENABLED
-        value: "true"
-      - key: TELEGRAM_SEND_ENABLED
-        sync: false
-      - key: TELEGRAM_NOTIFICATIONS_ENABLED
-        value: "false"
-      - key: REMINDER_TOOLS_ENABLED
-        value: "false"
-      - key: TELEGRAM_ATTACHMENTS_ENABLED
-        value: "true"
-      - key: AUDIO_TRANSCRIPTION_ENABLED
-        sync: false
-      - key: DOCUMENT_EXTRACTION_ENABLED
-        sync: false
-      - key: DOCUMENT_ANALYSIS_ENABLED
-        sync: false
-      - key: ATTACHMENT_STORAGE_PROVIDER
-        value: supabase
-      - key: SUPABASE_STORAGE_BUCKET
-        value: gabinete-attachments
-      - key: SPRING_DATASOURCE_URL
-        sync: false
-      - key: SPRING_DATASOURCE_USERNAME
-        sync: false
-      - key: SPRING_DATASOURCE_PASSWORD
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_SECRET_KEY
-        sync: false
-      - key: TELEGRAM_BOT_TOKEN
-        sync: false
-      - key: TELEGRAM_ALLOWED_USER_ID
-        sync: false
-      - key: TELEGRAM_WEBHOOK_SECRET
-        sync: false
-      - key: GOOGLE_OAUTH_ENABLED
-        sync: false
-      - key: GOOGLE_OAUTH_CLIENT_ID
-        sync: false
-      - key: GOOGLE_OAUTH_CLIENT_SECRET
-        sync: false
-      - key: GOOGLE_OAUTH_REDIRECT_URI
-        value: https://gabinete-digital-bot.onrender.com/api/integrations/google/oauth/callback
-      - key: GOOGLE_OAUTH_START_TOKEN
-        sync: false
-      - key: GOOGLE_OAUTH_ENCRYPTION_KEY
-        sync: false
-      - key: GOOGLE_OAUTH_ALLOWED_EMAIL
-        sync: false
-      - key: GOOGLE_SHEETS_ENABLED
-        value: "true"
-      - key: GOOGLE_TASKS_ENABLED
-        value: "false"
-      - key: OPENAI_API_KEY
-        sync: false
+- type: web
+  name: gabinete-digital-bot
+  runtime: docker
+  plan: free
+  dockerfilePath: ./Dockerfile
+  dockerContext: .
+  healthCheckPath: /actuator/health
+  envVars:
+  - key: SERVER_ADDRESS
+    value: 0.0.0.0
+  - key: PUBLIC_WEBHOOK_ONLY
+    value: 'true'
+  - key: SUMMARY_ENABLED
+    value: 'false'
+  - key: AI_PROVIDER
+    value: openai
+  - key: TELEGRAM_ENABLED
+    value: 'true'
+  - key: TELEGRAM_WORKER_ENABLED
+    value: 'true'
+  - key: TELEGRAM_SEND_ENABLED
+    value: 'true'
+  - key: TELEGRAM_NOTIFICATIONS_ENABLED
+    value: 'false'
+  - key: REMINDER_TOOLS_ENABLED
+    value: 'false'
+  - key: TELEGRAM_ATTACHMENTS_ENABLED
+    value: 'true'
+  - key: AUDIO_TRANSCRIPTION_ENABLED
+    value: 'true'
+  - key: DOCUMENT_EXTRACTION_ENABLED
+    value: 'true'
+  - key: DOCUMENT_ANALYSIS_ENABLED
+    value: 'true'
+  - key: ATTACHMENT_STORAGE_PROVIDER
+    value: supabase
+  - key: SUPABASE_STORAGE_BUCKET
+    value: gabinete-attachments
+  - key: SPRING_DATASOURCE_URL
+    sync: false
+  - key: SPRING_DATASOURCE_USERNAME
+    sync: false
+  - key: SPRING_DATASOURCE_PASSWORD
+    sync: false
+  - key: SUPABASE_URL
+    sync: false
+  - key: SUPABASE_SECRET_KEY
+    sync: false
+  - key: TELEGRAM_BOT_TOKEN
+    sync: false
+  - key: TELEGRAM_ALLOWED_USER_ID
+    sync: false
+  - key: TELEGRAM_WEBHOOK_SECRET
+    sync: false
+  - key: GOOGLE_OAUTH_ENABLED
+    value: 'true'
+  - key: GOOGLE_OAUTH_CLIENT_ID
+    sync: false
+  - key: GOOGLE_OAUTH_CLIENT_SECRET
+    sync: false
+  - key: GOOGLE_OAUTH_REDIRECT_URI
+    sync: false
+  - key: GOOGLE_OAUTH_START_TOKEN
+    sync: false
+  - key: GOOGLE_OAUTH_ENCRYPTION_KEY
+    sync: false
+  - key: GOOGLE_OAUTH_ALLOWED_EMAIL
+    sync: false
+  - key: GOOGLE_SHEETS_ENABLED
+    value: 'true'
+  - key: GOOGLE_TASKS_ENABLED
+    value: 'false'
+  - key: OPENAI_API_KEY
+    sync: false
+  - key: AI_INPUT_USD_PER_MILLION_TOKENS
+    value: '2.00'
+  - key: AI_OUTPUT_USD_PER_MILLION_TOKENS
+    value: '10.00'
+  - key: OPENAI_MODEL
+    value: gpt-6.1-sol
+  - key: OPENAI_REASONING_EFFORT
+    value: low

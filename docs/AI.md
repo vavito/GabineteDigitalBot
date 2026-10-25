@@ -11,7 +11,7 @@ Modelo padrão: `gpt-6.1-sol`. Esforço padrão: `low` (leve), por escolha do us
 
 ## Configuração
 
-O Spring carrega `.env` da pasta de execucao usando importacao opcional como Java Properties; use valores sem aspas. `.env.example` e a referencia versionada. A chave real fica apenas no `.env` local e nao deve ser compartilhada nem registrada em logs. Sem `.env`, o provedor continua simulado por padrao. Variaveis do terminal ou IDE prevalecem sobre o arquivo. No Render, modelo, esforço e tarifas são configurados diretamente no serviço; o Blueprint omite essas chaves e preserva os valores existentes.
+O Spring carrega `.env` da pasta de execucao usando importacao opcional como Java Properties; use valores sem aspas. `.env.example` e a referencia versionada. A chave real fica apenas no `.env` local e nao deve ser compartilhada nem registrada em logs. Sem `.env`, o provedor continua simulado por padrao. Variaveis do terminal ou IDE prevalecem sobre o arquivo. No Render, modelo, esforço e tarifas estão declarados como configurações públicas no Blueprint, seguindo o arquivo exportado em 25/10/2026. Credenciais e valores específicos de cada serviço usam `sync: false`; mudanças nas configurações públicas devem acompanhar o `render.yaml`.
 
 | Variável | Padrão | Função |
 | --- | --- | --- |

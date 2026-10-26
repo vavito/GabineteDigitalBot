@@ -30,7 +30,7 @@ Uma tarefa que funciona apenas com simulação não conclui a tarefa de integra�
 | S6 | Integrações e financeiro | Agenda/Gmail conectados; planilha financeira e Google Tasks implantados, aguardando APIs/permissões Google e validação |
 | S7 | Operação e piloto com o cliente | Planejada após fluxos essenciais e proteção de acesso |
 
-A S4.6 está implementada. Em 26/10/2026 foram concluídos os cinco ajustes de interpretação/execução abaixo. Lembretes e entregas agendadas passam a ser habilitados juntos; Google Tasks tem consentimento confirmado e sua flag também será ativada. Resumo automático das 07h permanece uma configuração separada (`SUMMARY_ENABLED`). RLS é aplicado também às tabelas novas. Ver `NATURAL_LANGUAGE_IMPROVEMENTS.md` para evidências e limites.
+A S4.6 está implementada. Em 26/10/2026 foram concluídos os cinco ajustes de interpretação/execução abaixo. Lembretes e entregas agendadas passam a ser habilitados juntos; Google Tasks tem consentimento confirmado e sua flag também foi ativada. Resumo automático das 07h permanece uma configuração separada (`SUMMARY_ENABLED`). RLS é aplicado também às tabelas novas. Ver `NATURAL_LANGUAGE_IMPROVEMENTS.md` para evidências e limites.
 
 ### Melhoria de interpretação e continuidade — 26/10/2026
 
@@ -233,3 +233,5 @@ Objetivo: disponibilizar uma primeira versão utilizável com capacidade de recu
 | 25/10/2026 | Deploy 0d9c66f live no Render, health UP e sem erros recentes nos logs. Correção compartilhada de aprovação validada em 16 testes focados: planilhas, Agenda, conclusão de tarefas e exportação. Recuperado somente o trabalho da proposta mais recente de exclusão, reutilizando o resultado persistido; entrega com botões confirmada SENT (recibo Telegram 189), ação ainda PENDING. Nenhuma exclusão executada. Melhorias de diagnóstico, conferência e apresentação de planilhas também publicadas; validação final no Telegram continua a cargo do usuário. |
 
 | 25/10/2026 | Preparação da migração entre contas Render: Blueprint completo com 37 variáveis do export (22 públicas, 15 campos do serviço), sem Environment Group; `.env` local e aliases JDBC alinhados ao export. `*.env` protegido no Git/Docker, backup local preservado e JSON Schema oficial validado. Credenciais individuais, vínculo Google/webhook e troca efetiva do serviço ainda dependem da configuração da nova conta. |
+
+| 26/10/2026 | NL.1–NL.5 publicados no commit `770bd27`, deploy `dep-dbfnjljl550s7396b1q0` live. V25 aplicada; RLS forçado nas duas tabelas novas, políticas exclusivas para `gabinete_bot` e sem SELECT para anon/authenticated. Health UP, webhook sem erros e log confirma reminders/notifications/googleTasks/spreadsheets=true. Build com 36 testes automatizados aprovados; seis cenários com modelo real aprovados. |

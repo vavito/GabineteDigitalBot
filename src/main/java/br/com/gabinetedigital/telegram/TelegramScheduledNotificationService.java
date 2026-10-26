@@ -110,31 +110,44 @@ public class TelegramScheduledNotificationService {
         return count;
     }
 
-    /** Reads Calendar near the 30-minute point and stores only an idempotent Telegram delivery receipt. */
+    /** Reads narrow due windows for each configured lead time; Calendar remains the source of event times. */
     @Transactional
     public int enqueueUpcomingCalendarEvents(Instant now) {
         if (!telegram.enabled()) return 0;
         String recipient = Long.toString(telegram.requiredAllowedUserId());
-        Instant startsAt = now.plus(Duration.ofMinutes(27));
-        Instant endsAt = now.plus(Duration.ofMinutes(33));
-        var result = calendar.listEvents(new CalendarQuery(startsAt, endsAt, timeZone, java.util.List.of()));
-        if (result.status() != IntegrationStatus.AVAILABLE) return 0;
+        var preferences=jdbc.query("select calendar_id,event_id,minutes_before from calendar_notice_preferences",
+            (rs,row)->new NoticePreference(rs.getString(1),rs.getString(2),rs.getInt(3)));
+        var overrides=new java.util.HashMap<String,Integer>();
+        var leadTimes=new java.util.TreeSet<Integer>(); leadTimes.add(30);
+        for(var preference:preferences) {
+            overrides.put(preference.calendarId()+":"+preference.eventId(),preference.minutes());
+            leadTimes.add(preference.minutes());
+        }
         int count = 0;
+        for(int minutes:leadTimes) {
+        Duration advance=Duration.ofMinutes(minutes);
+        var result=calendar.listEvents(new CalendarQuery(now.plus(advance).minus(calendarReminderWindow),
+            now.plus(advance).plusSeconds(1),timeZone,java.util.List.of()));
+        if(result.status()!=IntegrationStatus.AVAILABLE) continue;
         for (CalendarEvent event : result.value()) {
             if (event.allDay()) continue;
-            Instant dueAt = event.startsAt().minus(Duration.ofMinutes(30));
+            if(overrides.getOrDefault(event.calendarId()+":"+event.id(),30)!=minutes) continue;
+            Instant dueAt = event.startsAt().minus(advance);
             if (dueAt.isAfter(now)) continue;
             UUID sourceId = UUID.nameUUIDFromBytes((event.calendarId() + ":" + event.id() + ":" + event.startsAt())
                 .getBytes(StandardCharsets.UTF_8));
             if (alreadyRecorded("CALENDAR_EVENT", sourceId)) continue;
             String time = event.startsAt().atZone(timeZone).format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"));
-            String content = "⏰ Compromisso em cerca de 30 minutos\n\n"
+            String content = (minutes==0 ? "⏰ Compromisso agora\n\n" : "⏰ Compromisso em cerca de "+minutes+" minutos\n\n")
                 + TelegramSummaryFormatter.clean(event.title(), 300) + "\n📅 " + time;
             record("CALENDAR_EVENT", sourceId, recipient, dueAt, calendarReminderWindow, content, now);
             count++;
         }
+        }
         return count;
     }
+
+    private record NoticePreference(String calendarId,String eventId,int minutes) {}
 
     private void record(String type, UUID sourceId, String recipient, Instant dueAt,
                         Duration window, String content, Instant now) {

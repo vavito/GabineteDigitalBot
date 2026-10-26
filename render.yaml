@@ -26,9 +26,9 @@ services:
   - key: TELEGRAM_SEND_ENABLED
     value: 'true'
   - key: TELEGRAM_NOTIFICATIONS_ENABLED
-    value: 'false'
+    value: 'true'
   - key: REMINDER_TOOLS_ENABLED
-    value: 'false'
+    value: 'true'
   - key: TELEGRAM_ATTACHMENTS_ENABLED
     value: 'true'
   - key: AUDIO_TRANSCRIPTION_ENABLED
@@ -74,7 +74,9 @@ services:
   - key: GOOGLE_SHEETS_ENABLED
     value: 'true'
   - key: GOOGLE_TASKS_ENABLED
-    value: 'false'
+    value: 'true'
+  - key: AI_MAX_CALLS
+    value: '10'
   - key: OPENAI_API_KEY
     sync: false
   - key: AI_INPUT_USD_PER_MILLION_TOKENS

@@ -24,33 +24,23 @@ public final class AssistantToolResultFormatter {
     private AssistantToolResultFormatter() {}
 
     public static String format(List<ToolRegistry.Result> results) {
-        var createdBusiness = results.stream().filter(result -> result.success() && "createBusiness".equals(result.name()))
-            .findFirst();
-        var registeredExpense = results.stream().filter(result -> result.success() && "registerExpense".equals(result.name()))
-            .findFirst();
-        var failedExpense = results.stream().filter(result -> !result.success() && "registerExpense".equals(result.name()))
-            .findFirst();
-        if (createdBusiness.isPresent() && createdBusiness.get().data() instanceof BusinessView business) {
-            if (registeredExpense.isPresent() && registeredExpense.get().data() instanceof Expense expense)
-                return "✅ Negócio cadastrado: " + clean(business.name(), 120) + "\n\n" + formatExpense(expense);
-            if (failedExpense.isPresent())
-                return "✅ Negócio cadastrado: " + clean(business.name(), 120)
-                    + "\n\nA despesa não foi registrada. Envie novamente o lançamento para eu concluir com esse negócio.";
+        var messages=new java.util.ArrayList<String>();
+        for(var result:results.stream().distinct().toList()) {
+            if("rememberIntent".equals(result.name())) continue;
+            if(!result.success()) { messages.add(formatFailure(result)); continue; }
+            if(result.data() instanceof java.util.Map<?,?> data && data.containsKey("pendingActionId")) {
+                String label=switch(result.name()) {
+                    case "createCalendarEvent" -> "Compromisso";
+                    case "completeTask" -> "Conclusão de tarefa";
+                    case "writeFinancialSheet" -> "Exportação de despesas";
+                    case "editFinancialSpreadsheet" -> "Alteração da planilha";
+                    default -> "Ação";
+                };
+                messages.add("📨 "+label+" aguardando sua aprovação no Telegram.");
+            } else if(java.util.Set.of("registerExpense","createBusiness","createTask","createReminder","createFinancialSpreadsheet")
+                    .contains(result.name())) messages.add(formatWrite(result));
         }
-        var written = results.stream().filter(ToolRegistry.Result::success)
-            .filter(result -> "registerExpense".equals(result.name()) || "createTask".equals(result.name())
-                || "createReminder".equals(result.name()) || "createFinancialSpreadsheet".equals(result.name())
-                || "createBusiness".equals(result.name()))
-            .findFirst();
-        if (written.isPresent()) return formatWrite(written.get());
-
-        var failed = results.stream().filter(result -> !result.success()).findFirst();
-        if (failed.isPresent()) return formatFailure(failed.get());
-
-        if (results.stream().anyMatch(result -> result.data() instanceof java.util.Map<?, ?> data
-            && data.containsKey("pendingActionId")))
-            return "📨 Enviei uma solicitação para você confirmar no Telegram. Confira os detalhes e escolha Aprovar ou Cancelar.";
-        return "✅ Pedido concluído.";
+        return messages.isEmpty() ? "✅ Pedido concluído." : String.join("\n\n",messages);
     }
 
     private static String formatWrite(ToolRegistry.Result result) {

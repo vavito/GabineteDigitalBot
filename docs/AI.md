@@ -19,7 +19,7 @@ O Spring carrega `.env` da pasta de execucao usando importacao opcional como Jav
 | `OPENAI_MODEL` | `gpt-6.1-sol` | Modelo enviado à API |
 | `OPENAI_REASONING_EFFORT` | `low` | Esforço leve solicitado pelo usuário |
 | `OPENAI_API_KEY` | Vazio | Credencial obrigatória no modo real |
-| `AI_MAX_CALLS` | `4` | Máximo de chamadas por pedido |
+| `AI_MAX_CALLS` | `10` | Máximo de chamadas por pedido |
 | `AI_MAX_OUTPUT_TOKENS` | `32768` | Teto de saída por chamada, incluindo raciocínio; não é consumo obrigatório |
 | `AI_MAX_TOTAL_TOKENS` | `120000` | Teto de tokens conhecidos por pedido; também limita a saída da próxima chamada |
 | `AI_TIMEOUT_SECONDS` | `120` | Timeout de conexão e de cada requisição HTTP |
@@ -167,13 +167,13 @@ Use um novo `requestId` depois de resolver a causa, pois pedidos finalizados com
 
 ## Ferramentas e controles
 
-Instruções e schemas versionados ficam em `src/main/resources/ai/`. As ferramentas são `registerExpense`, `createTask`, `listBusinesses`, `resolveBusiness`, `listTasks` e `listExpenses`.
+Instruções e schemas versionados ficam em `src/main/resources/ai/`. O catálogo completo de ferramentas está em `tools-v1.json`. A publicação depende das flags, do usuário autorizado e do tipo da ação. Inclui tarefas, lembretes, agenda, Gmail, financeiro e `rememberIntent`.
 
 `resolveBusiness` recebe `reference` e `financialContext` (nulo se nao informado). O banco devolve correspondencia exata normalizada por nome, apelido ou UUID, com estado `RESOLVED`, `AMBIGUOUS` ou `NOT_FOUND`. Os apelidos precisam ser cadastrados explicitamente pela API local, conforme `API.md`; nao sao inventados pelo modelo.
 
-Uma resolucao falha ou ambigua impede qualquer tentativa de escrita durante o restante daquela mensagem, mesmo se o modelo fizer outra consulta unica ou tentar escolher um candidato. O usuario deve responder em uma nova mensagem da mesma conversa. Se o provedor retornar um lote misto de ferramentas, as resolucoes sao executadas antes das escritas para aplicar esse bloqueio. Essa regra complementa as validacoes do dominio e as instrucoes para nao adivinhar referencias.
+Uma resolucao falha ou ambigua impede a associação ao negócio não resolvido durante o restante daquela mensagem, mesmo se o modelo fizer outra consulta unica ou tentar escolher um candidato. O usuario deve responder em uma nova mensagem da mesma conversa. Se o provedor retornar um lote misto de ferramentas, as resolucoes sao executadas antes das escritas para aplicar esse bloqueio. Essa regra complementa as validacoes do dominio e as instrucoes para nao adivinhar referencias.
 
-O backend mantém a lista permitida, rejeita campos extras ou ausentes, aplica Bean Validation e atribui IDs de gravação estáveis. `action-policies-v1.json` declara autonomia no backend e não é enviado ao provedor. As ferramentas publicadas são verificadas contra o catálogo no startup; somente consultas (`READ_ONLY`) e operações locais previamente autorizadas (`AUTOMATIC`) podem ser expostas para execução direta. Há no máximo uma tentativa de escrita por mensagem. A confirmação textual de gravações e falhas vem do resultado do backend, não da redação gerada pelo modelo. Os serviços de domínio continuam responsáveis pelas gravações.
+O backend mantém a lista permitida, rejeita campos extras ou ausentes, aplica Bean Validation e atribui IDs de gravação estáveis. `action-policies-v1.json` declara autonomia no backend e não é enviado ao provedor. As ferramentas publicadas são verificadas contra o catálogo no startup; somente consultas (`READ_ONLY`) e operações locais previamente autorizadas (`AUTOMATIC`) podem ser expostas para execução direta. Há até oito ações diferentes por mensagem, com deduplicação por ferramenta e argumentos canônicos. Tentativas idênticas reaproveitam o resultado; ações diferentes recebem IDs diferentes. A confirmação textual de gravações e falhas vem do resultado do backend, não da redação gerada pelo modelo. Os serviços de domínio continuam responsáveis pelas gravações.
 
 Conclusões de tarefas, criações de eventos na Agenda e exportações financeiras exigem aprovação e só são executadas pelo callback autenticado do Telegram. O backend persiste propostas com usuário, pedido de origem, ação, parâmetros JSON canônicos, hash SHA-256 e validade configurável (15 minutos por padrão). Repetições com o mesmo ID e conteúdo são idempotentes; trocar dados ou usuário no mesmo ID é rejeitado. Exclusões, alterações de tarefas, cancelamentos de lembretes, envios a terceiros e protocolos jurídicos não têm ferramenta publicada. Não basta o modelo solicitar uma operação para torná-la autorizada.
 
@@ -197,3 +197,13 @@ O corpus inicial de mensagens fictícias está em `src/test/resources/evaluation
 - [Function calling](https://developers.openai.com/api/docs/guides/function-calling)
 - [Modelos de raciocínio](https://developers.openai.com/api/docs/guides/reasoning)
 - [Responses API](https://developers.openai.com/api/reference/responses/overview)
+
+## Continuidade e pedidos naturais — 26/10/2026
+
+O modelo continua Sol 6.1 com esforço low. O backend informa a lista efetiva de ferramentas em cada chamada. Pedidos coloquiais podem autorizar ações; detalhes secundários usam padrões definidos (prioridade MEDIUM e duração de evento de 30 minutos). Valores financeiros, destinatários e referências ambíguas continuam exigindo esclarecimento. Um lembrete não exige duração nem evento no Google Agenda.
+
+`rememberIntent` guarda objetivo, fatos operacionais, campos pendentes e estado WAITING/DONE/CANCELLED por conversa, por até 24 horas. A limpeza ocorre a cada hora. Não guarda raciocínio, transcrições ou conteúdo bruto de anexos/e-mails. Ao recuperar o estado, o backend acrescenta os estados reais das aprovações originadas naquele pedido; estados concluídos não autorizam repetição. Essa memória complementa a janela de oito trocas/24 mil caracteres, sem prometer memória ilimitada.
+
+Pedidos compostos permitem até oito ações diferentes e dez chamadas à LLM, dentro do teto total de tokens. As operações possuem identidade canônica por pedido/ferramenta/argumentos. O resultado agrega gravações, falhas e propostas pendentes. Cada aprovação gera um cartão próprio; operações independentes podem prosseguir após uma falha. Reenvios idênticos do mesmo pedido não repetem gravações. Dois pedidos diferentes do usuário continuam sendo solicitações diferentes.
+
+`createCalendarEvent.reminderMinutesBefore` aceita 0–10080 minutos para eventos com horário. A preferência só é persistida após aprovação e o poller consulta o horário atual no Calendar para calcular o aviso. Sem preferência, continua usando 30 minutos. `createReminder` agenda um aviso avulso diretamente, incluindo “daqui a um minuto”. Sua ferramenta só é publicada quando criação e entrega estão habilitadas conjuntamente.

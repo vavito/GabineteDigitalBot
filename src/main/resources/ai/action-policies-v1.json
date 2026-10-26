@@ -24,6 +24,7 @@
     { "name": "writeFinancialSheet", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Exportar despesas para a planilha exige pedido explícito e aprovação no Telegram." },
     { "name": "readFinancialSpreadsheet", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura da planilha de negócios criada pelo próprio app, limitada ao Telegram autorizado." },
     { "name": "editFinancialSpreadsheet", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Qualquer alteração na planilha conectada exige aprovação explícita no Telegram." },
-    { "name": "submitLegalProtocol", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Protocolos juridicos nao sao executados automaticamente." }
+    { "name": "submitLegalProtocol", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Protocolos juridicos nao sao executados automaticamente." },
+    {"name": "rememberIntent", "autonomy": "AUTOMATIC", "available": true, "rationale": "Estado operacional temporário da própria conversa, sem executar ações externas."}
   ]
 }

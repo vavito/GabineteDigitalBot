@@ -24,13 +24,24 @@ Uma tarefa que funciona apenas com simulação não conclui a tarefa de integra�
 | --- | --- | --- |
 | S1 | Base Java e API de domínio | Base e fluxos validados em PostgreSQL 17; refino de DTOs e exemplos pendente |
 | S2 | Conversa por texto e ferramentas de IA | Memória, apelidos e métricas validados; avaliação ampla pendente |
-| S3 | Trabalhos persistentes, lembretes e `summary` | Fila, agendamentos e ferramenta de lembrete pontual no código; ativação depende da validação das janelas D7 |
+| S3 | Trabalhos persistentes, lembretes e `summary` | Fila, agendamentos e ferramenta de lembrete pontual no código; lembretes e entregas com ativação operacional em 26/10/2026 |
 | S4 | Telegram e aprovações | Texto, aprovações e entregas agendadas implementados; piloto real e regras finais pendentes |
 | S5 | Áudio, imagens e `document-extraction` | Análise genérica de imagem/PDF e formatação implantadas no Render; falta validação de custo e resistência |
 | S6 | Integrações e financeiro | Agenda/Gmail conectados; planilha financeira e Google Tasks implantados, aguardando APIs/permissões Google e validação |
 | S7 | Operação e piloto com o cliente | Planejada após fluxos essenciais e proteção de acesso |
 
-A S4.6 está implementada; o aviso de Agenda de 30 minutos e o envio de lembretes usam a fila persistente, mas `TELEGRAM_NOTIFICATIONS_ENABLED` permanece desligado até confirmar as janelas D7. A ferramenta `createReminder` está no código e fica bloqueada por `REMINDER_TOOLS_ENABLED=false` até essa definição. RLS está ativo e forçado nas 27 tabelas públicas, com política para o papel privado do backend. A análise de imagens/PDF está implantada e ligada. V20/V21 foram aplicadas pelo Flyway no Supabase. Google Tasks e Sheets seguem desligados até habilitar as APIs e o cliente conceder os escopos; o link de reautorização inclui ambos. O resumo das 07h continua desligado até resolver D8. Ver `TELEGRAM_NOTIFICATIONS.md`. O teto mensal de IA continua em zero até definição do valor.
+A S4.6 está implementada. Em 26/10/2026 foram concluídos os cinco ajustes de interpretação/execução abaixo. Lembretes e entregas agendadas passam a ser habilitados juntos; Google Tasks tem consentimento confirmado e sua flag também será ativada. Resumo automático das 07h permanece uma configuração separada (`SUMMARY_ENABLED`). RLS é aplicado também às tabelas novas. Ver `NATURAL_LANGUAGE_IMPROVEMENTS.md` para evidências e limites.
+
+### Melhoria de interpretação e continuidade — 26/10/2026
+
+| ID | Status | Entrega | Evidência |
+| --- | --- | --- | --- |
+| NL.1 | Concluído | Lembretes avulsos e antecedência por compromisso | Persistência, fila, despacho, cancelamento e aprovação testados em banco isolado |
+| NL.2 | Concluído | Intenção natural e padrões seguros | Seis cenários com Sol 6.1 low passaram, incluindo o print do cliente |
+| NL.3 | Concluído | Estado operacional por conversa com expiração | Continuidade sem histórico testada com modelo real; isolamento/expiração testados |
+| NL.4 | Concluído | Ações compostas e todas as aprovações | Deduplicação, falha parcial e múltiplos cartões cobertos por regressão |
+| NL.5 | Concluído | Avaliação reproduzível com casos reais adaptados | `NaturalLanguageAssistantTests` e `EVALUATION.md` |
+
 
 ## S1  Base e API de domínio
 

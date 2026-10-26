@@ -81,12 +81,17 @@
           "type": "string"
         },
         "priority": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "enum": [
             "LOW",
             "MEDIUM",
-            "HIGH"
-          ]
+            "HIGH",
+            null
+          ],
+          "description": "Prioridade; null usa MEDIUM (normal). Não pergunte por prioridade ausente."
         },
         "dueDate": {
           "type": [
@@ -96,7 +101,10 @@
           "description": "A data limite YYYY-MM-DD, ou null. Google Tasks não armazena horário no prazo."
         },
         "notes": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Detalhes adicionais da tarefa ou null"
         }
       },
@@ -113,7 +121,7 @@
   {
     "type": "function",
     "name": "createReminder",
-    "description": "Agenda um lembrete pontual e envia uma mensagem ao usuário no Telegram no horário pedido. Use para horários exatos ou relativos, como 'daqui a 2 minutos'. Calcule dueAt a partir da data e hora atuais fornecidas nas instruções, no fuso America/Sao_Paulo; não use Google Tasks para horários exatos.",
+    "description": "Agenda um lembrete pontual e envia uma mensagem ao usuário no Telegram no horário pedido. Use para horários exatos ou relativos, como 'daqui a 2 minutos'. Calcule dueAt a partir da data e hora atuais fornecidas nas instruções, no fuso America/Sao_Paulo; não use Google Tasks para horários exatos. Entenda também pedidos naturais como não deixa eu esquecer, me dá um toque, agenda para me avisar. Para avisar antes de uma atividade, dueAt é o horário da atividade menos a antecedência. Não exige duração nem evento no Calendar.",
     "strict": true,
     "parameters": {
       "type": "object",
@@ -127,11 +135,18 @@
           "description": "Data e hora local em ISO 8601: YYYY-MM-DDTHH:mm:ss"
         },
         "timeZone": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Fuso IANA, normalmente America/Sao_Paulo"
         }
       },
-      "required": ["description", "dueAt", "timeZone"],
+      "required": [
+        "description",
+        "dueAt",
+        "timeZone"
+      ],
       "additionalProperties": false
     }
   },
@@ -268,19 +283,69 @@
   {
     "type": "function",
     "name": "createCalendarEvent",
-    "description": "Propõe criar um evento na Google Agenda. Sempre exige aprovação no Telegram antes de executar. Para evento de dia inteiro, informe allDayDate e deixe startsAt/endsAt/timeZone nulos; para evento com horário, informe startsAt/endsAt com offset e timeZone IANA, e deixe allDayDate nulo.",
+    "description": "Propõe criar um evento na Google Agenda. Sempre exige aprovação no Telegram antes de executar. Para evento de dia inteiro, informe allDayDate e deixe startsAt/endsAt/timeZone nulos; para evento com horário, informe startsAt/endsAt com offset e timeZone IANA, e deixe allDayDate nulo. Sem duração informada, endsAt null usa 30 minutos, exibidos na aprovação. Se o objetivo for somente ser avisado, use createReminder sem exigir duração. reminderMinutesBefore personaliza o aviso Telegram por evento (0 a 10080 minutos).",
     "strict": true,
     "parameters": {
       "type": "object",
       "properties": {
-        "title": { "type": "string", "description": "Título curto do evento" },
-        "description": { "type": ["string", "null"], "description": "Detalhes objetivos ou null" },
-        "startsAt": { "type": ["string", "null"], "description": "Data e horário inicial RFC3339 com offset, ou null" },
-        "endsAt": { "type": ["string", "null"], "description": "Data e horário final RFC3339 com offset, ou null" },
-        "allDayDate": { "type": ["string", "null"], "description": "Data YYYY-MM-DD para evento de dia inteiro, ou null" },
-        "timeZone": { "type": ["string", "null"], "description": "Fuso IANA para evento com horário; null usa America/Sao_Paulo" }
+        "title": {
+          "type": "string",
+          "description": "Título curto do evento"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Detalhes objetivos ou null"
+        },
+        "startsAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Data e horário inicial RFC3339 com offset, ou null"
+        },
+        "endsAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Data e horário final RFC3339 com offset, ou null"
+        },
+        "allDayDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Data YYYY-MM-DD para evento de dia inteiro, ou null"
+        },
+        "timeZone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Fuso IANA para evento com horário; null usa America/Sao_Paulo"
+        },
+        "reminderMinutesBefore": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 10080,
+          "description": "Antecedência do aviso no Telegram; null usa padrão de 30 minutos. Não crie um lembrete avulso adicional para o mesmo aviso."
+        }
       },
-      "required": ["title", "description", "startsAt", "endsAt", "allDayDate", "timeZone"],
+      "required": [
+        "title",
+        "description",
+        "startsAt",
+        "endsAt",
+        "allDayDate",
+        "timeZone",
+        "reminderMinutesBefore"
+      ],
       "additionalProperties": false
     }
   },
@@ -363,6 +428,66 @@
         "format": { "type": ["string", "null"], "enum": ["HEADER", "BOLD", "CURRENCY_BRL", "DATE", "NUMBER", "INTEGER", "PERCENT", "TABLE", "REPORT", "AUTO_FIT", "WRAP", null], "description": "Formato em format_range: TABLE cria tabela com cabeçalho, bordas e largura legível; REPORT destaca resumo com rótulos largos e valores alinhados; AUTO_FIT ajusta largura das colunas e altura das linhas; WRAP quebra texto; formatos numéricos não mudam o conteúdo. null nas demais operações" }
       },
       "required": ["operation", "tab", "title", "range", "headers", "cells", "format"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "rememberIntent",
+    "description": "Mantém o objetivo e os fatos operacionais necessários para continuar este pedido em mensagens futuras. Use antes de perguntar por dados faltantes, em pedidos compostos e em áudios/imagens com ações ou esclarecimentos. WAITING para dados/aprovação pendentes, DONE somente após execução confirmada, CANCELLED quando o usuário desistir. Isto não executa a tarefa. Não armazene transcrições, textos de documentos/e-mails, senhas, CPF, dados bancários ou raciocínio. Estado expira em 24h.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "objective": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "WAITING",
+            "DONE",
+            "CANCELLED"
+          ]
+        },
+        "facts": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "missingFields": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "required": [
+        "objective",
+        "status",
+        "facts",
+        "missingFields"
+      ],
       "additionalProperties": false
     }
   }

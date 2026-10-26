@@ -38,3 +38,15 @@ $env:AI_MONTHLY_BUDGET_USD = '0.10'
 Essa execução faz chamadas cobradas. O teto de US$ 0,10 é uma reserva estimada da aplicação no H2 descartável; o custo real depende das tarifas ativas e do uso retornado. A suíte padrão não ativa a classe e não chama OpenAI. A mensagem `LIVE_EVAL` registra cenário, ferramentas, tokens, custo estimado e resposta produzida; não inclui credenciais. A falha após a gravação, a validação do orçamento e as ferramentas não permitidas permanecem verificadas nos testes locais determinísticos.
 
 Resultados da execução concluída em 23/10/2026: [`EVALUATION_RESULTS.md`](EVALUATION_RESULTS.md).
+
+## Interpretação natural e lembretes — 26/10/2026
+
+`NaturalLanguageAssistantTests` usa registro de ferramentas real e lembretes reais em H2 descartável. Gmail, Calendar, Google Tasks e Telegram externos são simulados; nenhum dado de teste é gravado nas contas do cliente. Seis métodos opt-in usam o modelo Sol 6.1 low, schemas e instruções versionados, com a chave existente no `.env` ignorado pelo Git.
+
+```powershell
+.\mvnw.cmd '-Dtest=NaturalLanguageAssistantTests' '-Dnatural.language.live=true' test
+```
+
+Casos com modelo real: pedido do print adaptado para amanhã (aviso 13h45 para atividade 14h), esclarecimento “duração indiferente”, continuação após perda da janela de histórico, dois lembretes relativos na mesma mensagem e evento Google com duração padrão/aviso personalizado e lembrete em um minuto. Os seis passaram. Os demais métodos verificam gravação, dados exatos, falhas parciais, prioridade padrão, flags, deduplicação, isolamento e expiração. `ReminderDeliveryFlowTests` verifica agendamento, entrega única, despacho, cancelamento e mudança de horário no Calendar. `CalendarNoticeApprovalTests` cobre aprovação/cancelamento, usuário correto, compatibilidade de propostas antigas e clique duplicado. `TelegramApprovalRoutingTests` verifica todos os cartões em pedidos compostos.
+
+Essas evidências cobrem os cenários executados, sem garantir interpretação perfeita de toda mensagem futura. Novos casos reais devem virar regressões, preservando as regras de aprovação e de dados financeiros.

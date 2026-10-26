@@ -43,7 +43,7 @@ public class ToolRegistry {
                                @NotBlank @Size(max=40) String dueAt,
                                @Size(max=100) String timeZone) {}
     record CreateGoogleTaskQuery(UUID businessId, @NotBlank @Size(max=500) String description,
-                                 @NotNull Priority priority, String dueDate,
+                                 Priority priority, String dueDate,
                                  @Size(max=5000) String notes) {}
     record CompleteTaskQuery(@NotBlank @Size(max=200) String taskId) {}
     record ExpenseMetricsQuery(@NotBlank @Size(max=10) String fromDate,
@@ -66,7 +66,8 @@ public class ToolRegistry {
                               String startsAt,
                               String endsAt,
                               String allDayDate,
-                              String timeZone) {}
+                              String timeZone,
+                              @Min(0) @Max(10080) Integer reminderMinutesBefore) {}
     private final ObjectMapper mapper;
     private final Validator validator;
     private final BusinessService businesses;
@@ -86,6 +87,17 @@ public class ToolRegistry {
     private final boolean reminderToolsEnabled;
     private final boolean spreadsheetsEnabled;
     private final boolean googleTasksEnabled;
+    private br.com.gabinetedigital.conversation.ConversationIntentService intents;
+    private boolean notificationDeliveryEnabled=true;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureIntentService(br.com.gabinetedigital.conversation.ConversationIntentService intents,
+            @org.springframework.beans.factory.annotation.Value("${app.telegram.notifications-enabled:false}") boolean deliveryEnabled) {
+        this.intents=intents; this.notificationDeliveryEnabled=deliveryEnabled;
+        org.slf4j.LoggerFactory.getLogger(ToolRegistry.class).info(
+            "Assistant capabilities: reminders={}, notifications={}, googleTasks={}, spreadsheets={}",
+            reminderToolsEnabled && deliveryEnabled,deliveryEnabled,googleTasksEnabled,spreadsheetsEnabled);
+    }
 
     @SuppressWarnings("unchecked")
     @org.springframework.beans.factory.annotation.Autowired
@@ -143,14 +155,15 @@ public class ToolRegistry {
             .filter(definition -> userId > 0 || !"createBusiness".equals(definition.get("name")))
             .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
                 .contains(definition.get("name")))
-            .filter(definition -> reminderToolsEnabled || !"createReminder".equals(definition.get("name")))
+            .filter(definition -> reminderToolsEnabled && notificationDeliveryEnabled || !"createReminder".equals(definition.get("name")))
+            .filter(definition -> intents!=null && userId>0 || !"rememberIntent".equals(definition.get("name")))
             .filter(definition -> userId > 0 || !"createReminder".equals(definition.get("name")))
             .filter(definition -> userId > 0 || policies.require((String)definition.get("name")).autonomy()
                 != ActionAutonomy.REQUIRES_APPROVAL)
             .toList();
     }
     public boolean isWrite(String name) {
-        return policies.find(name).map(policy -> policy.autonomy()!=ActionAutonomy.READ_ONLY).orElse(false);
+        return !"rememberIntent".equals(name) && policies.find(name).map(policy -> policy.autonomy()!=ActionAutonomy.READ_ONLY).orElse(false);
     }
     public ActionAutonomy autonomy(String name) { return policies.require(name).autonomy(); }
 
@@ -159,6 +172,10 @@ public class ToolRegistry {
     }
 
     public Result execute(UUID requestId, LlmGateway.ToolCall call, long userId) {
+        return execute(requestId,call,userId,null);
+    }
+
+    public Result execute(UUID requestId, LlmGateway.ToolCall call, long userId, UUID conversationId) {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
         if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
             return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
@@ -168,7 +185,7 @@ public class ToolRegistry {
             return failure(call.name(),"Só o usuário Telegram autorizado pode acessar a planilha financeira.");
         if ("createBusiness".equals(call.name()) && userId <= 0)
             return failure(call.name(),"Só o usuário Telegram autorizado pode cadastrar negócios.");
-        if ("createReminder".equals(call.name()) && !reminderToolsEnabled)
+        if ("createReminder".equals(call.name()) && (!reminderToolsEnabled || !notificationDeliveryEnabled))
             return failure(call.name(),"A criação de lembretes pelo bot está temporariamente desabilitada.");
         if ("createReminder".equals(call.name()) && userId <= 0)
             return failure(call.name(),"Só o usuário Telegram autorizado pode agendar lembretes.");
@@ -177,14 +194,20 @@ public class ToolRegistry {
             if (call.arguments().length()>12000) return failure(call.name(),"Argumentos excedem o limite.");
             JsonNode args=mapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(call.arguments());
             if (!args.isObject()) return failure(call.name(),"Argumentos devem ser um objeto JSON.");
+            if("createCalendarEvent".equals(call.name()) && !args.has("reminderMinutesBefore"))
+                ((tools.jackson.databind.node.ObjectNode)args).putNull("reminderMinutesBefore");
             var actual=new HashSet<String>(); args.propertyNames().forEach(actual::add);
             if (!actual.equals(fields.get(call.name())))
                 return failure(call.name(),"Campos ausentes ou nao permitidos. Solicite os dados necessarios.");
+            if ("rememberIntent".equals(call.name())) {
+                if(intents==null || userId<=0 || conversationId==null) return failure(call.name(),"Contexto de conversa indisponível.");
+                return new Result(call.name(),true,"Contexto operacional atualizado.",intents.remember(conversationId,requestId,args));
+            }
             if (policy.autonomy()==ActionAutonomy.REQUIRES_APPROVAL) {
                 if (userId <= 0) return failure(call.name(),"Esta acao exige confirmação do usuario Telegram autorizado.");
                 if (call.callId()==null || call.callId().isBlank())
                     return failure(call.name(),"Identificador da proposta invalido.");
-                UUID actionId=UUID.nameUUIDFromBytes((requestId+":"+call.callId()).getBytes(StandardCharsets.UTF_8));
+                UUID actionId=UUID.nameUUIDFromBytes((requestId+":"+ToolCallIdentity.key(mapper,call.name(),call.arguments())).getBytes(StandardCharsets.UTF_8));
                 String parameters;
                 if ("completeTask".equals(call.name())) {
                     var query=validated(args,CompleteTaskQuery.class);
@@ -218,7 +241,7 @@ public class ToolRegistry {
                     Map.of("pendingActionId",pending.id().toString(),"expiresAt",pending.expiresAt().toString()));
             }
             // A stable ID is assigned by the backend, never supplied by the model.
-            var operationId=UUID.nameUUIDFromBytes((requestId+":"+call.name()).getBytes(StandardCharsets.UTF_8));
+            var operationId=UUID.nameUUIDFromBytes((requestId+":"+ToolCallIdentity.key(mapper,call.name(),call.arguments())).getBytes(StandardCharsets.UTF_8));
             if ("createBusiness".equals(call.name())) {
                 CreateBusinessQuery query=validated(args,CreateBusinessQuery.class);
                 BusinessResolution existing=businesses.resolve(query.name(),null);
@@ -386,19 +409,22 @@ public class ToolRegistry {
         boolean allDay=input.allDayDate()!=null;
         if (timed==allDay) throw new IllegalArgumentException("Informe horário ou data de dia inteiro.");
         if (timed) {
-            if (input.startsAt()==null || input.endsAt()==null)
-                throw new IllegalArgumentException("Horário inicial e final são obrigatórios.");
+            if (input.startsAt()==null)
+                throw new IllegalArgumentException("Horário inicial obrigatório.");
             OffsetDateTime start=OffsetDateTime.parse(input.startsAt());
-            OffsetDateTime end=OffsetDateTime.parse(input.endsAt());
+            OffsetDateTime end=input.endsAt()==null ? start.plusMinutes(30) : OffsetDateTime.parse(input.endsAt());
             if (!end.isAfter(start)) throw new IllegalArgumentException("Horário final precisa ser posterior ao inicial.");
-            return new CalendarEventInput(input.title().strip(),input.description(),start.toString(),end.toString(),null,zone.getId());
+            if(input.reminderMinutesBefore()!=null && !start.minusMinutes(input.reminderMinutesBefore()).toInstant().isAfter(Instant.now()))
+                throw new IllegalArgumentException("O horário solicitado para o aviso já passou. Escolha outro horário de aviso.");
+            return new CalendarEventInput(input.title().strip(),input.description(),start.toString(),end.toString(),null,zone.getId(),input.reminderMinutesBefore());
         }
         LocalDate.parse(input.allDayDate());
-        return new CalendarEventInput(input.title().strip(),input.description(),null,null,input.allDayDate(),zone.getId());
+        if(input.reminderMinutesBefore()!=null) throw new IllegalArgumentException("Aviso com antecedência exige evento com horário.");
+        return new CalendarEventInput(input.title().strip(),input.description(),null,null,input.allDayDate(),zone.getId(),null);
     }
     private String taskNotes(CreateGoogleTaskQuery query) {
         var notes=new ArrayList<String>();
-        notes.add("Prioridade: "+query.priority().name());
+        notes.add("Prioridade: "+(query.priority()==null ? Priority.MEDIUM : query.priority()).name());
         if(query.businessId()!=null) {
             BusinessResolution resolution=businesses.resolve(query.businessId().toString(),null);
             if(resolution.status()!=BusinessResolution.Status.RESOLVED)

@@ -100,7 +100,7 @@ app:
     model: ${OPENAI_MODEL:gpt-6.1-sol}
     effort: ${OPENAI_REASONING_EFFORT:low}
     api-key: ${OPENAI_API_KEY:}
-    max-calls: ${AI_MAX_CALLS:4}
+    max-calls: ${AI_MAX_CALLS:10}
     max-output-tokens: ${AI_MAX_OUTPUT_TOKENS:32768}
     max-total-tokens: ${AI_MAX_TOTAL_TOKENS:120000}
     timeout-seconds: ${AI_TIMEOUT_SECONDS:120}

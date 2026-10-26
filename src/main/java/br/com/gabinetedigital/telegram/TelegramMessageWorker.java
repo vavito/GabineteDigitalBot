@@ -219,20 +219,24 @@ public class TelegramMessageWorker {
     }
 
     private UUID enqueueReply(br.com.gabinetedigital.ai.AssistantResult reply, long updateId, long userId, long chatId) {
-        var pendingActionId = pendingActionId(reply);
-        var approval = pendingActionId.flatMap(id -> approvals.find(id, userId));
-        return approval.filter(action -> action.status() == PendingActionStatus.PENDING)
-            .map(action -> approvalNotifications.enqueue(action, chatId))
-            .orElseGet(() -> {
-                var delivery = deliveries.create(new DeliverySubmission(
-                    "telegram:assistant:update:" + updateId, "TELEGRAM", Long.toString(chatId),
-                    boundedContent(reply.text()), 3));
-                if (reply.toolResults() != null && reply.toolResults().stream()
-                    .anyMatch(tool -> tool.success() && "searchRecentEmails".equals(tool.name())))
-                    deliveries.markEmailDataForExpiry(delivery.id(),
-                        GoogleEmailRetentionPolicy.expiresAt(java.time.Instant.now()));
-                return delivery.id();
-            });
+        var pendingIds=pendingActionIds(reply);
+        UUID firstApprovalDelivery=null;
+        for(UUID id:pendingIds) {
+            var action=approvals.find(id,userId);
+            if(action.isPresent() && action.get().status()==PendingActionStatus.PENDING) {
+                UUID delivery=approvalNotifications.enqueue(action.get(),chatId);
+                if(firstApprovalDelivery==null) firstApprovalDelivery=delivery;
+            }
+        }
+        boolean otherOutcomes=reply.toolResults()!=null && reply.toolResults().stream().anyMatch(tool ->
+            !"rememberIntent".equals(tool.name()) && (!tool.success() || java.util.Set.of("registerExpense","createTask",
+                "createReminder","createBusiness","createFinancialSpreadsheet").contains(tool.name())));
+        if(firstApprovalDelivery!=null && !otherOutcomes) return firstApprovalDelivery;
+        var delivery=deliveries.create(new DeliverySubmission("telegram:assistant:update:"+updateId,"TELEGRAM",
+            Long.toString(chatId),boundedContent(reply.text()),3));
+        if(reply.toolResults()!=null && reply.toolResults().stream().anyMatch(t->t.success() && "searchRecentEmails".equals(t.name())))
+            deliveries.markEmailDataForExpiry(delivery.id(),GoogleEmailRetentionPolicy.expiresAt(java.time.Instant.now()));
+        return delivery.id();
     }
 
     private static void validate(TelegramIncomingMessage message) {
@@ -247,21 +251,16 @@ public class TelegramMessageWorker {
         return UUID.nameUUIDFromBytes(("gabinete-digital:" + value).getBytes(StandardCharsets.UTF_8));
     }
 
-    private Optional<UUID> pendingActionId(br.com.gabinetedigital.ai.AssistantResult result) {
-        if (result.toolResults() == null) return Optional.empty();
-        for (var toolResult : result.toolResults()) {
-            if (!toolResult.success() || toolResult.data() == null)
-                continue;
+    private java.util.List<UUID> pendingActionIds(br.com.gabinetedigital.ai.AssistantResult result) {
+        var ids=new java.util.LinkedHashSet<UUID>();
+        if(result.toolResults()!=null) for(var tool:result.toolResults()) {
+            if(!tool.success() || tool.data()==null) continue;
             try {
-                var data = objectMapper.valueToTree(toolResult.data());
-                String id = data.path("pendingActionId").asString(null);
-                if (id != null && !id.isBlank()) return Optional.of(UUID.fromString(id));
-            } catch (RuntimeException ignored) {
-                // A consultation (or malformed result) must not hide a later approval proposal.
-                continue;
-            }
+                String id=objectMapper.valueToTree(tool.data()).path("pendingActionId").asString(null);
+                if(id!=null && !id.isBlank()) ids.add(UUID.fromString(id));
+            } catch(RuntimeException ignored) { /* An unrelated result must not hide approval buttons. */ }
         }
-        return Optional.empty();
+        return java.util.List.copyOf(ids);
     }
 
     private void ensureConversation(UUID conversationId) {

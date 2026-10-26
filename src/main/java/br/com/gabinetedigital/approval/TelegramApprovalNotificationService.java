@@ -85,7 +85,9 @@ public class TelegramApprovalNotificationService {
                     + " (" + zone.getId() + ")";
             }
             return "Solicitação de aprovação\n\nCriar evento na Google Agenda:\n“" + title + "”\n"
-                + dateTime + (description.isBlank() ? "" : "\n" + description) + "\n\n"
+                + dateTime + (description.isBlank() ? "" : "\n" + description)
+                + (parameters.path("reminderMinutesBefore").isNumber()
+                    ? "\n🔔 Aviso no Telegram: "+parameters.path("reminderMinutesBefore").asInt()+" minutos antes." : "") + "\n\n"
                 + "O evento só será criado se você tocar em Aprovar. A solicitação expira em "
                 + EXPIRY_FORMAT.format(action.expiresAt()) + " (horário de São Paulo).";
         } catch (RuntimeException failure) {

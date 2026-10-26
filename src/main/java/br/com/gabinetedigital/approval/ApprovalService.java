@@ -277,9 +277,17 @@ public class ApprovalService {
         if (result.status() == IntegrationStatus.ERROR)
             return new ApprovalResolution(action, ApprovalOutcome.RETRYABLE_FAILURE,
                 "Não consegui confirmar a criação do evento. Confira a Agenda e toque em Aprovar novamente se ele não estiver lá.");
+        if(parameters.reminderMinutesBefore()!=null) {
+            var event=result.value();
+            int changed=jdbc.update("update calendar_notice_preferences set minutes_before=? where calendar_id=? and event_id=?",
+                parameters.reminderMinutesBefore(),event.calendarId(),event.id());
+            if(changed==0) jdbc.update("insert into calendar_notice_preferences (calendar_id,event_id,minutes_before,created_at) values (?,?,?,?)",
+                event.calendarId(),event.id(),parameters.reminderMinutesBefore(),Timestamp.from(now));
+        }
         updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
         return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
-            ApprovalOutcome.EXECUTED, "Evento criado na Agenda: " + result.value().title());
+            ApprovalOutcome.EXECUTED, "Evento criado na Agenda: " + result.value().title()
+                +(parameters.reminderMinutesBefore()==null ? "" : ". Aviso no Telegram: "+parameters.reminderMinutesBefore()+" minutos antes."));
     }
 
     private CalendarEventParameters calendarParameters(String parametersJson) {
@@ -288,6 +296,7 @@ public class ApprovalService {
             Set<String> expected = Set.of("title", "description", "startsAt", "endsAt", "allDayDate", "timeZone");
             var names = new HashSet<String>();
             if (parameters != null && parameters.isObject()) parameters.propertyNames().forEach(names::add);
+            names.remove("reminderMinutesBefore"); // Old pending proposals remain approvable.
             if (parameters == null || !parameters.isObject() || !names.equals(expected))
                 throw new IllegalArgumentException("Parâmetros de evento inválidos.");
             String title = parameters.path("title").asString("");
@@ -306,7 +315,14 @@ public class ApprovalService {
                 throw new IllegalArgumentException("Horário final precisa ser posterior ao inicial.");
             if (allDay) LocalDate.parse(allDayDate);
             ZoneId.of(timeZone);
-            return new CalendarEventParameters(title, description, startsAt, endsAt, allDayDate, timeZone);
+            Integer advance=null;
+            if(parameters.has("reminderMinutesBefore") && !parameters.path("reminderMinutesBefore").isNull()) {
+                var value=parameters.path("reminderMinutesBefore");
+                if(!value.isIntegralNumber() || value.asInt()<0 || value.asInt()>10080 || allDay)
+                    throw new IllegalArgumentException("Antecedência inválida.");
+                advance=value.asInt();
+            }
+            return new CalendarEventParameters(title, description, startsAt, endsAt, allDayDate, timeZone,advance);
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Parâmetros da proposta de evento inválidos.");
         }
@@ -410,7 +426,7 @@ public class ApprovalService {
 
     public enum ApprovalDecision { APPROVE, CANCEL }
     private record CalendarEventParameters(String title, String description, String startsAt,
-                                           String endsAt, String allDayDate, String timeZone) {}
+                                           String endsAt, String allDayDate, String timeZone, Integer reminderMinutesBefore) {}
     public enum ApprovalOutcome { EXECUTED, CANCELLED, EXPIRED, STALE, ALREADY_RESOLVED, NOT_FOUND,
         BLOCKED, RETRYABLE_FAILURE }
     public record ApprovalResolution(PendingAction action, ApprovalOutcome outcome, String message) {}

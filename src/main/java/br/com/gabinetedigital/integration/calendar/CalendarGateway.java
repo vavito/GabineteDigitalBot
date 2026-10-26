@@ -3,9 +3,17 @@ package br.com.gabinetedigital.integration.calendar;
 import br.com.gabinetedigital.integration.IntegrationResult;
 import java.util.List;
 
-/** Porta somente de leitura. Escrita em agenda exige escopo e tarefa próprios. */
+/** Calendar queries, private activity creation and controlled native-alert configuration. */
 public interface CalendarGateway {
     IntegrationResult<List<CalendarEvent>> listEvents(CalendarQuery query);
+
+    default IntegrationResult<java.util.Optional<CalendarEvent>> getEvent(String calendarId,String eventId,java.time.ZoneId zone) {
+        return IntegrationResult.error("Consulta individual da Agenda indisponível.");
+    }
+
+    default IntegrationResult<CalendarEvent> configureEvent(String calendarId,String eventId,java.time.ZoneId zone,CalendarEventOptions options) {
+        return IntegrationResult.error("Configuração de avisos da Agenda indisponível.");
+    }
 
     default IntegrationResult<CalendarEvent> createEvent(CreateCalendarEventCommand command) {
         return IntegrationResult.error("Criação de eventos não está disponível neste adaptador.");

@@ -1,6 +1,10 @@
 spring:
   config:
     import: "optional:file:.env[.properties]"
+  task:
+    scheduling:
+      pool:
+        size: ${SCHEDULING_POOL_SIZE:4}
   application:
     name: gabinete-digital
   datasource:
@@ -27,6 +31,9 @@ management:
     health:
       show-details: never
 app:
+  calendar-activities:
+    enabled: ${CALENDAR_ACTIVITIES_ENABLED:false}
+    sync-delay-ms: ${CALENDAR_ACTIVITY_SYNC_DELAY_MS:5000}
   attachments:
     enabled: ${TELEGRAM_ATTACHMENTS_ENABLED:false}
     max-file-size-bytes: ${ATTACHMENT_MAX_FILE_SIZE_BYTES:20971520}
@@ -82,7 +89,7 @@ app:
     reminder-max-lateness: ${TELEGRAM_REMINDER_MAX_LATENESS:PT1H}
     summary-max-lateness: ${TELEGRAM_SUMMARY_MAX_LATENESS:PT6H}
     calendar-reminder-max-lateness: ${TELEGRAM_CALENDAR_REMINDER_MAX_LATENESS:PT3M}
-    calendar-reminder-poll-delay-ms: ${TELEGRAM_CALENDAR_REMINDER_POLL_DELAY_MS:60000}
+    calendar-reminder-poll-delay-ms: ${TELEGRAM_CALENDAR_REMINDER_POLL_DELAY_MS:5000}
     enabled: ${TELEGRAM_ENABLED:false}
     worker-enabled: ${TELEGRAM_WORKER_ENABLED:false}
     worker-delay-ms: ${TELEGRAM_WORKER_DELAY_MS:1000}

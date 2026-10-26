@@ -22,6 +22,7 @@ public class AssistantService {
     private final ConversationContext context;
     private final AiUsageService usageMetrics;
     private final String instructions;
+    private final String activityInstructions;
     private br.com.gabinetedigital.conversation.ConversationIntentService intents;
     @Autowired
     public void configureIntentService(br.com.gabinetedigital.conversation.ConversationIntentService intents) { this.intents=intents; }
@@ -32,6 +33,7 @@ public class AssistantService {
         this.gateway=gateway; this.tools=tools; this.properties=properties; this.store=store; this.mapper=mapper;
         this.context=context; this.usageMetrics=usageMetrics;
         instructions=new ClassPathResource("ai/instructions-v1.txt").getContentAsString(StandardCharsets.UTF_8);
+        activityInstructions=new ClassPathResource("ai/instructions-calendar-activities-v1.txt").getContentAsString(StandardCharsets.UTF_8);
     }
     /** Compatibility constructor for isolated orchestration tests without persistence wiring. */
     public AssistantService(LlmGateway gateway,ToolRegistry tools,AiProperties properties,
@@ -76,7 +78,8 @@ public class AssistantService {
             var window=context.before(claim.conversationId(),claim.turnIndex());
             input.addAll(window.items());
             input.add(Map.of("role","user","content",message));
-            var prompt=instructions+"\nData e hora atuais: "+ZonedDateTime.now(ZoneId.of("America/Sao_Paulo"));
+            var prompt=(availableTools.stream().anyMatch(t->"scheduleActivity".equals(t.get("name"))) ? activityInstructions : instructions)
+                +"\nData e hora atuais: "+ZonedDateTime.now(ZoneId.of("America/Sao_Paulo"));
             prompt+="\nFerramentas realmente habilitadas nesta solicitação: "+availableTools.stream().map(t->t.get("name")).toList()
                 +". Não prometa recursos ausentes desta lista.";
             if(intents!=null) {

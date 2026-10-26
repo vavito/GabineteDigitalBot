@@ -207,3 +207,7 @@ O modelo continua Sol 6.1 com esforço low. O backend informa a lista efetiva de
 Pedidos compostos permitem até oito ações diferentes e dez chamadas à LLM, dentro do teto total de tokens. As operações possuem identidade canônica por pedido/ferramenta/argumentos. O resultado agrega gravações, falhas e propostas pendentes. Cada aprovação gera um cartão próprio; operações independentes podem prosseguir após uma falha. Reenvios idênticos do mesmo pedido não repetem gravações. Dois pedidos diferentes do usuário continuam sendo solicitações diferentes.
 
 `createCalendarEvent.reminderMinutesBefore` aceita 0–10080 minutos para eventos com horário. A preferência só é persistida após aprovação e o poller consulta o horário atual no Calendar para calcular o aviso. Sem preferência, continua usando 30 minutos. `createReminder` agenda um aviso avulso diretamente, incluindo “daqui a um minuto”. Sua ferramenta só é publicada quando criação e entrega estão habilitadas conjuntamente.
+
+## Agenda unificada e escolha sem aviso
+
+Com `CALENDAR_ACTIVITIES_ENABLED=true`, o assistente recebe `instructions-calendar-activities-v1.txt` e as ferramentas `scheduleActivity`/`listActivities`. As ferramentas antigas de Tasks, lembrete local e criação de evento com aprovação são retiradas da lista. Criação pessoal no Calendar agora é automática por autorização do usuário; aprovações de planilhas e operações destrutivas mantêm suas regras. Detalhes em `UNIFIED_CALENDAR_ACTIVITIES.md`. Pedidos de só registrar usam `notifyEnabled=false`, não um horário fictício.

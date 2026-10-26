@@ -115,39 +115,44 @@ public class TelegramScheduledNotificationService {
     public int enqueueUpcomingCalendarEvents(Instant now) {
         if (!telegram.enabled()) return 0;
         String recipient = Long.toString(telegram.requiredAllowedUserId());
-        var preferences=jdbc.query("select calendar_id,event_id,minutes_before from calendar_notice_preferences",
-            (rs,row)->new NoticePreference(rs.getString(1),rs.getString(2),rs.getInt(3)));
+        var preferences=jdbc.query("select calendar_id,event_id,minutes_before,notifications_enabled from calendar_notice_preferences",
+            (rs,row)->new NoticePreference(rs.getString(1),rs.getString(2),rs.getInt(3),rs.getBoolean(4)));
         var overrides=new java.util.HashMap<String,Integer>();
+        var disabled=new java.util.HashSet<String>();
         var leadTimes=new java.util.TreeSet<Integer>(); leadTimes.add(30);
         for(var preference:preferences) {
+            if(!preference.enabled()) {disabled.add(preference.calendarId()+":"+preference.eventId());continue;}
             overrides.put(preference.calendarId()+":"+preference.eventId(),preference.minutes());
             leadTimes.add(preference.minutes());
         }
         int count = 0;
         for(int minutes:leadTimes) {
         Duration advance=Duration.ofMinutes(minutes);
-        var result=calendar.listEvents(new CalendarQuery(now.plus(advance).minus(calendarReminderWindow),
+        var queryWindow=reminderWindow.compareTo(calendarReminderWindow)>0 ? reminderWindow : calendarReminderWindow;
+        var result=calendar.listEvents(new CalendarQuery(now.plus(advance).minus(queryWindow),
             now.plus(advance).plusSeconds(1),timeZone,java.util.List.of()));
         if(result.status()!=IntegrationStatus.AVAILABLE) continue;
         for (CalendarEvent event : result.value()) {
             if (event.allDay()) continue;
+            if(disabled.contains(event.calendarId()+":"+event.id())) continue;
             if(overrides.getOrDefault(event.calendarId()+":"+event.id(),30)!=minutes) continue;
             Instant dueAt = event.startsAt().minus(advance);
             if (dueAt.isAfter(now)) continue;
-            UUID sourceId = UUID.nameUUIDFromBytes((event.calendarId() + ":" + event.id() + ":" + event.startsAt())
+            boolean managed=event.metadata()!=null && event.metadata().activityId()!=null;
+            UUID sourceId = UUID.nameUUIDFromBytes((event.calendarId() + ":" + event.id() + ":" + event.startsAt()+(managed?":"+minutes:""))
                 .getBytes(StandardCharsets.UTF_8));
             if (alreadyRecorded("CALENDAR_EVENT", sourceId)) continue;
             String time = event.startsAt().atZone(timeZone).format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"));
             String content = (minutes==0 ? "⏰ Compromisso agora\n\n" : "⏰ Compromisso em cerca de "+minutes+" minutos\n\n")
                 + TelegramSummaryFormatter.clean(event.title(), 300) + "\n📅 " + time;
-            record("CALENDAR_EVENT", sourceId, recipient, dueAt, calendarReminderWindow, content, now);
+            record("CALENDAR_EVENT", sourceId, recipient, dueAt, managed?reminderWindow:calendarReminderWindow, content, now);
             count++;
         }
         }
         return count;
     }
 
-    private record NoticePreference(String calendarId,String eventId,int minutes) {}
+    private record NoticePreference(String calendarId,String eventId,int minutes,boolean enabled) {}
 
     private void record(String type, UUID sourceId, String recipient, Instant dueAt,
                         Duration window, String content, Instant now) {

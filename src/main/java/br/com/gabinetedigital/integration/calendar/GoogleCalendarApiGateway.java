@@ -21,7 +21,7 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.JsonNode;
 
-/** Reads authorized Google Calendar events and creates only approved events. Update/delete are not exposed. */
+/** Authorized Calendar queries, private activities and legacy approved events. */
 @Component
 public class GoogleCalendarApiGateway implements CalendarGateway {
     private static final String CALENDAR_API = "https://www.googleapis.com/calendar/v3/calendars";
@@ -78,8 +78,9 @@ public class GoogleCalendarApiGateway implements CalendarGateway {
                 .headers(headers -> headers.setBearerAuth(accessToken)).body(body)
                 .retrieve().body(JsonNode.class);
             if (created == null) return IntegrationResult.error("O Google Agenda não confirmou a criação do evento.");
-            return IntegrationResult.available(toEvent(created, "primary", command.timeZone()),
-                "Evento criado no Google Agenda.", false);
+            var event=toEvent(created,"primary",command.timeZone());
+            if(event==null || !sameEvent(event,command)) return IntegrationResult.error("A Agenda não confirmou o evento e seus avisos.");
+            return IntegrationResult.available(event,"Evento criado no Google Agenda.",false);
         } catch (GoogleOAuthNotConfiguredException | GoogleAuthorizationRequiredException disconnected) {
             return IntegrationResult.disconnected("Conecte novamente a conta Google para criar eventos.");
         } catch (RestClientResponseException failure) {
@@ -103,6 +104,42 @@ public class GoogleCalendarApiGateway implements CalendarGateway {
         } catch (RuntimeException failure) {
             return IntegrationResult.error("Falha ao criar evento no Google Agenda.");
         }
+    }
+
+    @Override
+    public IntegrationResult<java.util.Optional<CalendarEvent>> getEvent(String calendarId,String eventId,java.time.ZoneId zone) {
+        try {
+            var item=restClient.get().uri(CALENDAR_API+"/{calendarId}/events/{eventId}",calendarId,eventId)
+                .headers(h->h.setBearerAuth(oauth.accessToken())).retrieve().body(JsonNode.class);
+            if(item==null) return IntegrationResult.error("A Agenda não confirmou a consulta.");
+            if("cancelled".equals(item.path("status").asString()))
+                return IntegrationResult.available(java.util.Optional.empty(),"Evento cancelado.",false);
+            var event=toEvent(item,calendarId,zone);
+            return event==null ? IntegrationResult.error("Evento sem dados de horário válidos.")
+                : IntegrationResult.available(java.util.Optional.of(event),"Evento consultado.",false);
+        } catch(GoogleOAuthNotConfiguredException | GoogleAuthorizationRequiredException ex) {
+            return IntegrationResult.disconnected("A conta Google precisa ser reconectada.");
+        } catch(RestClientResponseException ex) {
+            if(ex.getStatusCode().value()==404 || ex.getStatusCode().value()==410)
+                return IntegrationResult.available(java.util.Optional.empty(),"Evento removido.",false);
+            if(ex.getStatusCode().value()==401) oauth.markAuthorizationRequired();
+            return IntegrationResult.error("Não consegui conferir o evento na Agenda.");
+        } catch(RuntimeException ex) { return IntegrationResult.error("Não consegui conferir o evento na Agenda."); }
+    }
+
+    @Override
+    public IntegrationResult<CalendarEvent> configureEvent(String calendarId,String eventId,java.time.ZoneId zone,CalendarEventOptions options) {
+        try {
+            var body=new LinkedHashMap<String,Object>(); putOptions(body,options);
+            var item=restClient.patch().uri(CALENDAR_API+"/{calendarId}/events/{eventId}",calendarId,eventId)
+                .headers(h->h.setBearerAuth(oauth.accessToken())).body(body).retrieve().body(JsonNode.class);
+            var event=item==null ? null : toEvent(item,calendarId,zone);
+            return event!=null && sameOptions(event,options)
+                ? IntegrationResult.available(event,"Avisos configurados na Agenda.",false)
+                : IntegrationResult.error("A Agenda não confirmou os avisos solicitados.");
+        } catch(GoogleOAuthNotConfiguredException | GoogleAuthorizationRequiredException ex) {
+            return IntegrationResult.disconnected("A conta Google precisa ser reconectada.");
+        } catch(RuntimeException ex) { return IntegrationResult.error("Não consegui configurar os avisos na Agenda."); }
     }
 
     private List<CalendarEvent> readCalendar(String calendarId, CalendarQuery query, String accessToken) {
@@ -166,10 +203,28 @@ public class GoogleCalendarApiGateway implements CalendarGateway {
             body.put("start", Map.of("dateTime", command.startsAt().toString(), "timeZone", command.timeZone().getId()));
             body.put("end", Map.of("dateTime", command.endsAt().toString(), "timeZone", command.timeZone().getId()));
         }
+        if(command.options()!=null) putOptions(body,command.options());
         return body;
     }
 
+    private static void putOptions(Map<String,Object> body,CalendarEventOptions options) {
+        body.put("reminders",Map.of("useDefault",false,"overrides",options.notifyEnabled()
+            ? List.of(Map.of("method","popup","minutes",options.minutesBefore())) : List.of()));
+        body.put("transparency",options.transparent() ? "transparent" : "opaque");
+        body.put("visibility","private");
+        if(options.activityId()!=null) body.put("extendedProperties",Map.of("private",Map.of("gabineteActivityId",options.activityId())));
+    }
+
+    private static boolean sameOptions(CalendarEvent event,CalendarEventOptions options) {
+        if(options==null) return true;
+        var meta=event.metadata();
+        if(meta==null || meta.useDefaultReminders()) return false;
+        return meta.reminderMinutes().equals(options.notifyEnabled() ? List.of(options.minutesBefore()) : List.of())
+            && (options.activityId()==null || options.activityId().equals(meta.activityId()));
+    }
+
     private static boolean sameEvent(CalendarEvent event, CreateCalendarEventCommand command) {
+        if(event==null || !sameOptions(event,command.options())) return false;
         if (!event.title().equals(command.title()) || event.allDay() != (command.allDayDate() != null)) return false;
         if (command.allDayDate() != null)
             return event.allDayStartsOn().equals(command.allDayDate())
@@ -179,19 +234,27 @@ public class GoogleCalendarApiGateway implements CalendarGateway {
 
     private static CalendarEvent toEvent(JsonNode item, String calendarId, java.time.ZoneId timeZone) {
         String id = item.path("id").asString("");
-        if (id.isBlank()) return null;
+        if (id.isBlank() || "cancelled".equals(item.path("status").asString())) return null;
+        CalendarEventMetadata metadata=null;
+        if(item.path("reminders").isObject()) {
+            var minutes=new ArrayList<Integer>();
+            for(var reminder:item.path("reminders").path("overrides"))
+                if(reminder.path("minutes").isIntegralNumber()) minutes.add(reminder.path("minutes").asInt());
+            metadata=new CalendarEventMetadata(item.path("reminders").path("useDefault").asBoolean(false),minutes,
+                item.path("extendedProperties").path("private").path("gabineteActivityId").asString(null));
+        }
         String title = item.path("summary").asString("(sem título)");
         JsonNode start = item.path("start");
         JsonNode end = item.path("end");
         if (start.hasNonNull("date") && end.hasNonNull("date")) {
             LocalDate startDate = LocalDate.parse(start.path("date").asString());
             LocalDate endDate = LocalDate.parse(end.path("date").asString());
-            return new CalendarEvent(id, calendarId, title, null, null, startDate, endDate);
+            return new CalendarEvent(id, calendarId, title, null, null, startDate, endDate, metadata);
         }
         if (start.hasNonNull("dateTime") && end.hasNonNull("dateTime")) {
             Instant startsAt = parseInstant(start.path("dateTime").asString(), start.path("timeZone").asString(""), timeZone);
             Instant endsAt = parseInstant(end.path("dateTime").asString(), end.path("timeZone").asString(""), timeZone);
-            return new CalendarEvent(id, calendarId, title, startsAt, endsAt, null, null);
+            return new CalendarEvent(id, calendarId, title, startsAt, endsAt, null, null, metadata);
         }
         return null;
     }

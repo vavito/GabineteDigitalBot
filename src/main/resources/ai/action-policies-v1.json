@@ -25,6 +25,8 @@
     { "name": "readFinancialSpreadsheet", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura da planilha de negócios criada pelo próprio app, limitada ao Telegram autorizado." },
     { "name": "editFinancialSpreadsheet", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Qualquer alteração na planilha conectada exige aprovação explícita no Telegram." },
     { "name": "submitLegalProtocol", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Protocolos juridicos nao sao executados automaticamente." },
-    {"name": "rememberIntent", "autonomy": "AUTOMATIC", "available": true, "rationale": "Estado operacional temporário da própria conversa, sem executar ações externas."}
+    {"name": "rememberIntent", "autonomy": "AUTOMATIC", "available": true, "rationale": "Estado operacional temporário da própria conversa, sem executar ações externas."},
+    {"name": "scheduleActivity", "autonomy": "AUTOMATIC", "available": true, "rationale": "O usuário autorizou registrar automaticamente atividades pessoais no Google Agenda; sem convidados externos, exclusões ou alterações de eventos existentes."},
+    {"name": "listActivities", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta ao registro unificado do usuário Telegram autorizado."}
   ]
 }

@@ -52,3 +52,7 @@ Casos com modelo real: pedido do print adaptado para amanhã (aviso 13h45 para a
 Essas evidências cobrem os cenários executados, sem garantir interpretação perfeita de toda mensagem futura. Novos casos reais devem virar regressões, preservando as regras de aprovação e de dados financeiros.
 
 Resultado final da build direcionada: 42 testes encontrados, 36 executados/aprovados, zero falhas/erros e seis casos live ignorados nessa execução. Os seis casos live foram executados separadamente e passaram. A build `package` foi concluída. A verificação de produção confirmou V25, RLS, startup das capacidades, health UP e webhook; não foram enviados lembretes de teste ao cliente.
+
+## Agenda unificada
+
+Sete conversas com o modelo real passaram: opt-out explícito, pedido vago com recusa do aviso sem histórico recente, escolha posterior de horário, consulta com antecedência de 30 minutos, aviso em um minuto, duas atividades com opções de alerta diferentes e pedido sem data que recebe a data depois. Foram executadas por `UnifiedActivityLanguageTests`, com Calendar e Telegram simulados e persistência real em H2 isolado. Os testes de contrato Google verificam campos de alertas efetivamente enviados e respostas de exclusão/incerteza. Nenhum evento fictício foi criado na conta do cliente.

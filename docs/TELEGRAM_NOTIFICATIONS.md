@@ -1,3 +1,5 @@
+> Fluxo atual: tarefas, compromissos e lembretes são atividades do Google Agenda e do banco. `CALENDAR_ACTIVITIES_ENABLED=true` habilita esse fluxo. Escolher só registrar desliga os alertas Google/Telegram; as ferramentas locais antigas e Google Tasks ficam desligados. Ver [Agenda unificada](UNIFIED_CALENDAR_ACTIVITIES.md). As seções sobre lembretes locais abaixo documentam a compatibilidade e migração.
+
 # Lembretes e resumo no Telegram — S4.6
 
 O produtor de notificações consulta lembretes vencidos e resumos já compostos, em lotes de até 20 de cada tipo. Um segundo agendador consulta o Google Calendar a cada minuto perto do marco de 30 minutos antes de eventos com horário. Para cada origem, grava uma única linha em `telegram_scheduled_notifications` e, se ainda estiver na janela permitida, uma entrega em `deliveries`. As duas gravações participam da mesma transação. O sender Telegram existente envia a mensagem e registra o recibo do provedor.

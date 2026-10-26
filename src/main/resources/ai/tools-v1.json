@@ -490,5 +490,124 @@
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "type": "function",
+    "name": "scheduleActivity",
+    "description": "Registra uma atividade pessoal no Google Agenda e no banco, automaticamente quando o pedido estiver claro. Serve para tarefa, compromisso ou lembrete. notifyEnabled false desliga avisos dos dois canais e permite apenas date (dia inteiro); true exige startsAt e configura Google Agenda e Telegram na mesma antecedência. Sem horário e com aviso indefinido, pergunte o horário oferecendo só registrar. Uma resposta só registrar continua o pedido anterior com notifyEnabled false. Para daqui a um minuto, startsAt é agora+um minuto, antecedência 0. activityId só para preencher data de um registro NEEDS_DATE retornado por listActivities; novos registros usam null. Não cria convites a terceiros.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1000
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "TASK",
+            "EVENT",
+            "REMINDER"
+          ]
+        },
+        "startsAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Início RFC3339 com offset; null para atividade de dia inteiro."
+        },
+        "endsAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Fim RFC3339 ou null para duração padrão: compromisso 30 min; tarefa/lembrete 5 min."
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Data YYYY-MM-DD se dia inteiro sem aviso; null quando há horário."
+        },
+        "timeZone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Fuso IANA; null usa America/Sao_Paulo."
+        },
+        "notifyEnabled": {
+          "type": "boolean",
+          "description": "false para não precisa me lembrar, sem aviso, só registrar; true para avisos pelos dois canais."
+        },
+        "reminderMinutesBefore": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 10080,
+          "description": "Antecedência em minutos. Sem aviso: null. Aviso no horário: 0. Compromisso sem antecedência informada: null usa 30 min se ainda no futuro."
+        },
+        "activityId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "UUID de uma atividade NEEDS_DATE a completar, ou null para novo registro."
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "kind",
+        "startsAt",
+        "endsAt",
+        "date",
+        "timeZone",
+        "notifyEnabled",
+        "reminderMinutesBefore",
+        "activityId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "listActivities",
+    "description": "Consulta até 50 atividades do registro unificado, inclusive tarefas antigas sem data (NEEDS_DATE). Para horários atuais da agenda, prefira getCalendarEvents. Use para localizar uma atividade sem data antes de completar seu agendamento.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "PENDING",
+            "ACTIVE",
+            "CANCELLED",
+            "NEEDS_DATE",
+            null
+          ]
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    }
   }
 ]

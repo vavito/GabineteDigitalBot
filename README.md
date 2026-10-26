@@ -64,3 +64,8 @@ Veja [exemplos da API](docs/API.md) para cadastrar dados fictícios. O históric
 - Módulo de extração denominado `document-extraction`; seu pacote Java será `documentextraction`, pois identificadores Java não aceitam hífen.
 - Drive e Projuris ficam fora da primeira entrega.
 
+
+
+### Agenda unificada
+
+Tarefas, compromissos e lembretes pessoais são registrados automaticamente no Google Agenda e no banco. O usuário pode escolher avisos no Telegram/Google ou só registrar, sem avisos. Uma atividade com apenas data e sem aviso é criada como dia inteiro. Google Tasks foi substituído nesse fluxo. Ver [comportamento e operação](docs/UNIFIED_CALENDAR_ACTIVITIES.md).

@@ -37,13 +37,21 @@ public final class AssistantToolResultFormatter {
                     default -> "Ação";
                 };
                 messages.add("📨 "+label+" aguardando sua aprovação no Telegram.");
-            } else if(java.util.Set.of("registerExpense","createBusiness","createTask","createReminder","createFinancialSpreadsheet")
+            } else if(java.util.Set.of("registerExpense","createBusiness","createTask","createReminder","createFinancialSpreadsheet","scheduleActivity")
                     .contains(result.name())) messages.add(formatWrite(result));
         }
         return messages.isEmpty() ? "✅ Pedido concluído." : String.join("\n\n",messages);
     }
 
     private static String formatWrite(ToolRegistry.Result result) {
+        if(result.data() instanceof br.com.gabinetedigital.activity.ScheduledActivity a) {
+            var zone=ZoneId.of(a.timeZone());
+            String when=a.startsAt()==null ? DATE.format(a.date())+" (dia inteiro)"
+                : LOCAL_DATE_TIME.format(a.startsAt().atZone(zone));
+            return "✅ Atividade registrada no Google Agenda\n\n📌 "+clean(a.title(),200)+"\n📅 "+when
+                +(a.notifyEnabled() ? "\n🔔 Avisos no Telegram e no Google Agenda em "+LOCAL_DATE_TIME.format(a.noticeAt().atZone(zone))+"."
+                    : "\n🔕 Sem avisos no Telegram e no Google Agenda.");
+        }
         if ("createFinancialSpreadsheet".equals(result.name()) && result.data() instanceof String url)
             return "✅ Planilha financeira pronta\n\n📊 " + clean(url, 500)
                 + "\n\nEla já tem as abas Resumo e Categorias. Você pode consultar e editar a planilha pelo Telegram ou pedir a exportação das despesas registradas no bot.";
@@ -94,6 +102,11 @@ public final class AssistantToolResultFormatter {
     }
 
     private static String formatFailure(ToolRegistry.Result result) {
+        if("scheduleActivity".equals(result.name())) {
+            if(result.data() instanceof br.com.gabinetedigital.activity.ScheduledActivity a && a.status().equals("PENDING"))
+                return "⏳ Recebi a atividade “"+clean(a.title(),200)+"”, mas ainda não consegui confirmar o registro no Google Agenda. Vou tentar sincronizar novamente; não precisa repetir o pedido.";
+            return "Não consegui registrar essa atividade. Confira a data e, se quiser aviso, o horário. Você também pode escolher só registrar, sem aviso.";
+        }
         if ("createBusiness".equals(result.name()) && result.data() instanceof BusinessResolution resolution) {
             if (resolution.status() == BusinessResolution.Status.RESOLVED)
                 return "Esse negócio já está cadastrado: " + clean(resolution.candidates().getFirst().name(), 120) + ".";

@@ -235,3 +235,15 @@ Objetivo: disponibilizar uma primeira versão utilizável com capacidade de recu
 | 25/10/2026 | Preparação da migração entre contas Render: Blueprint completo com 37 variáveis do export (22 públicas, 15 campos do serviço), sem Environment Group; `.env` local e aliases JDBC alinhados ao export. `*.env` protegido no Git/Docker, backup local preservado e JSON Schema oficial validado. Credenciais individuais, vínculo Google/webhook e troca efetiva do serviço ainda dependem da configuração da nova conta. |
 
 | 26/10/2026 | NL.1–NL.5 publicados no commit `770bd27`, deploy `dep-dbfnjljl550s7396b1q0` live. V25 aplicada; RLS forçado nas duas tabelas novas, políticas exclusivas para `gabinete_bot` e sem SELECT para anon/authenticated. Health UP, webhook sem erros e log confirma reminders/notifications/googleTasks/spreadsheets=true. Build com 36 testes automatizados aprovados; seis cenários com modelo real aprovados. |
+
+
+## Agenda unificada e aviso opcional
+
+| ID | Status | Entrega | Evidência |
+| --- | --- | --- | --- |
+| CAL.1 | Concluído | Atividades pessoais no Calendar e banco, criação automática | Serviço e migração V26; identidade determinística e estado de sincronização |
+| CAL.2 | Concluído | Avisos nativos Google + Telegram ou nenhum aviso | Contrato HTTP com overrides vazios/pop-up e testes de fila |
+| CAL.3 | Concluído | Esclarecimento oferecendo só registrar e continuidade da escolha | Sete cenários com Sol 6.1 low aprovados em ambiente isolado |
+| CAL.4 | Em validação | Publicar, desativar Tasks e migrar os pendentes | Aguardando verificação da implantação e dados de migração |
+
+Google Tasks passa a ser substituído por atividades no Calendar; sua autorização existente é usada apenas para importar os registros antigos. O fluxo antigo de lembrete local é desabilitado. Ver `UNIFIED_CALENDAR_ACTIVITIES.md`.

@@ -89,13 +89,21 @@ public class ToolRegistry {
     private final boolean googleTasksEnabled;
     private br.com.gabinetedigital.conversation.ConversationIntentService intents;
     private boolean notificationDeliveryEnabled=true;
+    private br.com.gabinetedigital.activity.ScheduledActivityService activities;
+    private boolean calendarActivitiesEnabled;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureActivities(br.com.gabinetedigital.activity.ScheduledActivityService activities,
+            @org.springframework.beans.factory.annotation.Value("${app.calendar-activities.enabled:false}") boolean enabled) {
+        this.activities=activities;this.calendarActivitiesEnabled=enabled;
+        org.slf4j.LoggerFactory.getLogger(ToolRegistry.class).info("Calendar activities enabled={}",enabled);
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public void configureIntentService(br.com.gabinetedigital.conversation.ConversationIntentService intents,
             @org.springframework.beans.factory.annotation.Value("${app.telegram.notifications-enabled:false}") boolean deliveryEnabled) {
         this.intents=intents; this.notificationDeliveryEnabled=deliveryEnabled;
         org.slf4j.LoggerFactory.getLogger(ToolRegistry.class).info(
-            "Assistant capabilities: reminders={}, notifications={}, googleTasks={}, spreadsheets={}",
+            "Assistant capabilities: legacyReminders={}, notifications={}, googleTasks={}, spreadsheets={}",
             reminderToolsEnabled && deliveryEnabled,deliveryEnabled,googleTasksEnabled,spreadsheetsEnabled);
     }
 
@@ -150,6 +158,8 @@ public class ToolRegistry {
     public List<Map<String,Object>> definitions() { return definitions(0); }
     public List<Map<String,Object>> definitions(long userId) {
         return definitions.stream()
+            .filter(d -> !calendarActivitiesEnabled || !Set.of("createTask","listTasks","completeTask","createReminder","createCalendarEvent").contains(d.get("name")))
+            .filter(d -> calendarActivitiesEnabled && activities!=null && userId>0 || !Set.of("scheduleActivity","listActivities").contains(d.get("name")))
             .filter(definition -> spreadsheetsEnabled || !SPREADSHEET_TOOLS.contains(definition.get("name")))
             .filter(definition -> userId > 0 || !SPREADSHEET_TOOLS.contains(definition.get("name")))
             .filter(definition -> userId > 0 || !"createBusiness".equals(definition.get("name")))
@@ -177,6 +187,10 @@ public class ToolRegistry {
 
     public Result execute(UUID requestId, LlmGateway.ToolCall call, long userId, UUID conversationId) {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
+        if(calendarActivitiesEnabled && Set.of("createTask","listTasks","completeTask","createReminder","createCalendarEvent").contains(call.name()))
+            return failure(call.name(),"As atividades são registradas pela agenda unificada. Use scheduleActivity ou listActivities.");
+        if(Set.of("scheduleActivity","listActivities").contains(call.name()) && (!calendarActivitiesEnabled || activities==null || userId<=0))
+            return failure(call.name(),"Agendamento unificado indisponível para esta solicitação.");
         if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
             return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
         if (!spreadsheetsEnabled && SPREADSHEET_TOOLS.contains(call.name()))
@@ -203,6 +217,16 @@ public class ToolRegistry {
                 if(intents==null || userId<=0 || conversationId==null) return failure(call.name(),"Contexto de conversa indisponível.");
                 return new Result(call.name(),true,"Contexto operacional atualizado.",intents.remember(conversationId,requestId,args));
             }
+            if("scheduleActivity".equals(call.name())) {
+                var input=mapper.treeToValue(args,br.com.gabinetedigital.activity.CreateActivity.class);
+                if(Boolean.TRUE.equals(input.notifyEnabled()) && !notificationDeliveryEnabled)
+                    return failure(call.name(),"O envio de avisos está desabilitado. Você pode escolher só registrar, sem aviso.");
+                var saved=activities.create(requestId,input);
+                return new Result(call.name(),saved.status().equals("ACTIVE"),saved.status().equals("ACTIVE")
+                    ? "Atividade registrada no Google Agenda." : "Atividade aguardando confirmação da Agenda; o sistema tentará sincronizar novamente.",saved);
+            }
+            if("listActivities".equals(call.name()))
+                return new Result(call.name(),true,"Atividades consultadas.",activities.list(args.path("status").isNull()?null:args.path("status").asString()));
             if (policy.autonomy()==ActionAutonomy.REQUIRES_APPROVAL) {
                 if (userId <= 0) return failure(call.name(),"Esta acao exige confirmação do usuario Telegram autorizado.");
                 if (call.callId()==null || call.callId().isBlank())

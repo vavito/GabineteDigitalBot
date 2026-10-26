@@ -12,8 +12,13 @@ public record CreateCalendarEventCommand(
     Instant startsAt,
     Instant endsAt,
     LocalDate allDayDate,
-    ZoneId timeZone
+    ZoneId timeZone,
+    CalendarEventOptions options
 ) {
+    public CreateCalendarEventCommand(String eventId,String title,String description,Instant startsAt,Instant endsAt,
+                                     LocalDate allDayDate,ZoneId timeZone) {
+        this(eventId,title,description,startsAt,endsAt,allDayDate,timeZone,null);
+    }
     public CreateCalendarEventCommand {
         if (eventId == null || !eventId.matches("[a-v0-9]{16,64}"))
             throw new IllegalArgumentException("Identificador externo de evento inválido.");

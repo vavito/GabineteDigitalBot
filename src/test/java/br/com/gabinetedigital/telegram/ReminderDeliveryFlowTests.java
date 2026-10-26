@@ -27,7 +27,7 @@ class ReminderDeliveryFlowTests {
             for(String sql:schema.split(";")) if(!sql.isBlank()) jdbc.execute(sql);
         }
         jdbc.execute("alter table deliveries add column expires_at timestamp with time zone");
-        jdbc.execute("create table calendar_notice_preferences(calendar_id varchar,event_id varchar,minutes_before int,created_at timestamp with time zone)");
+        jdbc.execute("create table calendar_notice_preferences(calendar_id varchar,event_id varchar,minutes_before int,created_at timestamp with time zone,notifications_enabled boolean default true)");
         jdbc.execute("create table telegram_scheduled_notifications(id uuid,source_type varchar,source_id uuid,recipient varchar,status varchar,due_at timestamp with time zone,expires_at timestamp with time zone,delivery_id uuid,skip_reason varchar,created_at timestamp with time zone,unique(source_type,source_id))");
         jdbc.execute("create table summary_runs(id uuid,summary_date date,time_zone varchar,snapshot_json text,status varchar)");
         deliveries=new DeliveryService(jdbc);
@@ -41,7 +41,7 @@ class ReminderDeliveryFlowTests {
     @Test void customFifteenMinuteNoticeReplacesDefaultAndTracksCalendarRescheduling() {
         Instant now=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS), start=now.plusSeconds(1800);
         events.add(new CalendarEvent("event","primary","Lavar carro",start,start.plusSeconds(1800),null,null));
-        jdbc.update("insert into calendar_notice_preferences values ('primary','event',15,?)",java.sql.Timestamp.from(now));
+        jdbc.update("insert into calendar_notice_preferences (calendar_id,event_id,minutes_before,created_at) values ('primary','event',15,?)",java.sql.Timestamp.from(now));
         assertThat(notifications.enqueueUpcomingCalendarEvents(now)).isZero();
         assertThat(notifications.enqueueUpcomingCalendarEvents(now.plusSeconds(900))).isEqualTo(1);
         assertThat(notifications.enqueueUpcomingCalendarEvents(now.plusSeconds(901))).isZero();

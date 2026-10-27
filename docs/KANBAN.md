@@ -244,6 +244,8 @@ Objetivo: disponibilizar uma primeira versão utilizável com capacidade de recu
 | CAL.1 | Concluído | Atividades pessoais no Calendar e banco, criação automática | Serviço e migração V26; identidade determinística e estado de sincronização |
 | CAL.2 | Concluído | Avisos nativos Google + Telegram ou nenhum aviso | Contrato HTTP com overrides vazios/pop-up e testes de fila |
 | CAL.3 | Concluído | Esclarecimento oferecendo só registrar e continuidade da escolha | Sete cenários com Sol 6.1 low aprovados em ambiente isolado |
-| CAL.4 | Em validação | Publicar, desativar Tasks e migrar os pendentes | Aguardando verificação da implantação e dados de migração |
+| CAL.4 | Concluído | Publicar, desativar Tasks e migrar os pendentes | Deploy live, V26 aplicada, flags conferidas; duas tarefas e um evento existente ativos no registro unificado |
 
 Google Tasks passa a ser substituído por atividades no Calendar; sua autorização existente é usada apenas para importar os registros antigos. O fluxo antigo de lembrete local é desabilitado. Ver `UNIFIED_CALENDAR_ACTIVITIES.md`.
+
+| 26/10/2026 | Agenda unificada publicada em `0bba531`, deploy `dep-dbfugvsipgvc73dulta0` live. V26 aplicada; RLS forçado e política de `gabinete_bot`, sem SELECT para anon/authenticated. Health UP; logs confirmam Calendar activities=true, notifications=true, Google Tasks=false e legacyReminders=false. Migração: duas tarefas antigas com data e um evento existente ativos, todos sem aviso; zero PENDING/NEEDS_DATE. 51 testes automatizados e sete cenários com modelo real aprovados. |

@@ -17,6 +17,10 @@ services:
     value: 'true'
   - key: SUMMARY_ENABLED
     value: 'false'
+  - key: SUMMARY_PREVIEW_ENABLED
+    value: 'true'
+  - key: SUMMARY_GOOGLE_TASKS_ENABLED
+    value: 'true'
   - key: AI_PROVIDER
     value: openai
   - key: TELEGRAM_ENABLED

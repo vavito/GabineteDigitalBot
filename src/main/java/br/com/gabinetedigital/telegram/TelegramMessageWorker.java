@@ -14,9 +14,13 @@ import br.com.gabinetedigital.documentextraction.DocumentAnalysisResult;
 import br.com.gabinetedigital.documentextraction.ImageAnalysisResult;
 import br.com.gabinetedigital.jobs.JobQueueService;
 import br.com.gabinetedigital.jobs.JobRecord;
+import br.com.gabinetedigital.summary.SummaryRequest;
+import br.com.gabinetedigital.summary.SummaryRunService;
+import br.com.gabinetedigital.summary.SummarySourcesService;
 import br.com.gabinetedigital.integration.google.GoogleEmailRetentionPolicy;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +43,19 @@ public class TelegramMessageWorker {
     private final ApprovalService approvals;
     private final TelegramApprovalNotificationService approvalNotifications;
     private final ObjectMapper objectMapper;
+    @org.springframework.beans.factory.annotation.Value("${PROJURIS_DEV_ENABLED:false}")
+    private boolean projurisDevEnabled;
+    @org.springframework.beans.factory.annotation.Value("${PROJURIS_SUMMARY_ENABLED:false}")
+    private boolean projurisSummaryEnabled;
+
+    @org.springframework.beans.factory.annotation.Value("${SUMMARY_PREVIEW_ENABLED:false}")
+    private boolean summaryPreviewEnabled;
+    @org.springframework.beans.factory.annotation.Autowired
+    private SummarySourcesService summarySources;
+    @org.springframework.beans.factory.annotation.Autowired
+    private TelegramSummaryFormatter summaryFormatter;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.support.TransactionTemplate transactions;
 
     public TelegramMessageWorker(JobQueueService jobs, AssistantService assistant,
                                  ConversationRepository conversations,
@@ -62,6 +79,36 @@ public class TelegramMessageWorker {
             TelegramIncomingMessage message = objectMapper.readValue(job.payload(), TelegramIncomingMessage.class);
             validate(message);
             UUID requestId = stableId("telegram:update:" + message.updateId());
+            if (summaryPreviewEnabled && message.chatId() == message.userId()
+                && "/resumohoje".equalsIgnoreCase(message.text().strip())) {
+                var zone = SummaryRunService.TIME_ZONE;
+                var snapshot = summarySources.collectDaily(new SummaryRequest(LocalDate.now(zone), zone));
+                var pages = summaryFormatter.pages(snapshot, objectMapper);
+                UUID firstDelivery = transactions.execute(transaction -> {
+                    UUID first = null;
+                    for (int index = 0; index < pages.size(); index++) {
+                        var page = pages.get(index);
+                        var delivery = deliveries.create(new DeliverySubmission(
+                            "telegram:summary-preview:" + message.updateId() + ":" + index, "TELEGRAM",
+                            Long.toString(message.chatId()), page.content(), null, 3, page.markup()));
+                        if (index == 0) first = delivery.id();
+                    }
+                    jobs.complete(job.id(), job.claimToken());
+                    return first;
+                });
+                return Optional.of(new TelegramMessageProcessingResult(job.id(), requestId, firstDelivery, "OK"));
+            }
+            if ((projurisDevEnabled || projurisSummaryEnabled) && message.chatId() == message.userId()) {
+                var query = ProjurisDevQuery.fromMessage(message.text());
+                if (query.isPresent() && (projurisDevEnabled || query.get().taskId() != null)) {
+                    String content = query.get().run(objectMapper);
+                    var delivery = deliveries.create(new DeliverySubmission(
+                        "telegram:assistant:update:" + message.updateId(), "TELEGRAM",
+                        Long.toString(message.chatId()), boundedContent(content), 3));
+                    jobs.complete(job.id(), job.claimToken());
+                    return Optional.of(new TelegramMessageProcessingResult(job.id(), requestId, delivery.id(), "OK"));
+                }
+            }
             UUID conversationId = stableId("telegram:chat:" + message.chatId());
             ensureConversation(conversationId);
 

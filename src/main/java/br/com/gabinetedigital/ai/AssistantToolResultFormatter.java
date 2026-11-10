@@ -27,6 +27,11 @@ public final class AssistantToolResultFormatter {
         var messages=new java.util.ArrayList<String>();
         for(var result:results.stream().distinct().toList()) {
             if("rememberIntent".equals(result.name())) continue;
+            if("listProjurisTasks".equals(result.name())) {
+                if (result.success() || results.stream().noneMatch(r -> r.name().equals(result.name()) && r.success()))
+                    messages.add(result.message());
+                continue;
+            }
             if(!result.success()) { messages.add(formatFailure(result)); continue; }
             if(result.data() instanceof java.util.Map<?,?> data && data.containsKey("pendingActionId")) {
                 String label=switch(result.name()) {
@@ -37,13 +42,18 @@ public final class AssistantToolResultFormatter {
                     default -> "Ação";
                 };
                 messages.add("📨 "+label+" aguardando sua aprovação no Telegram.");
-            } else if(java.util.Set.of("registerExpense","createBusiness","createTask","createReminder","createFinancialSpreadsheet","scheduleActivity")
+            } else if(java.util.Set.of("registerExpense","createBusiness","createTask","createReminder","createFinancialSpreadsheet","scheduleActivity","updateActivityNotice")
                     .contains(result.name())) messages.add(formatWrite(result));
         }
         return messages.isEmpty() ? "✅ Pedido concluído." : String.join("\n\n",messages);
     }
 
     private static String formatWrite(ToolRegistry.Result result) {
+        if ("updateActivityNotice".equals(result.name())
+            && result.data() instanceof br.com.gabinetedigital.activity.ScheduledActivity activity) {
+            var time = DATE_TIME.withZone(java.time.ZoneId.of(activity.timeZone())).format(activity.noticeAt());
+            return "🔔 Aviso atualizado na Agenda e no Telegram\n\n" + activity.title() + "\n" + time;
+        }
         if(result.data() instanceof br.com.gabinetedigital.activity.ScheduledActivity a) {
             var zone=ZoneId.of(a.timeZone());
             String when=a.startsAt()==null ? DATE.format(a.date())+" (dia inteiro)"

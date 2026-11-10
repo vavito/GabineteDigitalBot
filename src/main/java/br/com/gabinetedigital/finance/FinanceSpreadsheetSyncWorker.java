@@ -67,7 +67,7 @@ public class FinanceSpreadsheetSyncWorker {
             finalizer.complete(job, request.recipient(), message);
             return true;
         } catch (GoogleAuthorizationRequiredException | GoogleOAuthNotConfiguredException | GoogleScopeRequiredException
-                 | IllegalArgumentException permanentFailure) {
+                 | IllegalArgumentException | SpreadsheetSyncException permanentFailure) {
             return fail(job, permanentFailure);
         } catch (RuntimeException retryableOrFinal) {
             if (job.attemptCount() >= job.maxAttempts()) return fail(job, retryableOrFinal);
@@ -84,6 +84,13 @@ public class FinanceSpreadsheetSyncWorker {
         if (failure instanceof GoogleScopeRequiredException)
             userMessage = "A conta Google precisa ser reconectada para autorizar acesso à planilha. "
                 + "Nenhum lançamento local foi perdido; após reconectar, peça a exportação novamente.";
+        else if (failure instanceof SpreadsheetSyncException syncFailure
+            && syncFailure.outcome() == SpreadsheetSyncException.Outcome.UNKNOWN)
+            userMessage = "A exportação pode ter sido aplicada, mas não consegui confirmá-la. "
+                + "Pausei novas tentativas para evitar duplicidade. Confira o ID do lançamento na aba antes de pedir outra exportação.";
+        else if (failure instanceof SpreadsheetSyncException)
+            userMessage = "Encontrei dados divergentes ou duplicados para esse lançamento na planilha. "
+                + "Não fiz outra gravação; confira a linha com o mesmo ID antes de tentar novamente.";
         else if (failure instanceof IllegalArgumentException || failure.getMessage() != null
             && failure.getMessage().contains("inconclusiva"))
             userMessage = "A exportação parou para evitar duplicar ou enviar dados incorretos. "

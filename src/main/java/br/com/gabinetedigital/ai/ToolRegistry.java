@@ -155,14 +155,26 @@ public class ToolRegistry {
             calendar, gmail, expenseMetrics, null, null, defaultTimeZone, false, spreadsheetsEnabled, googleTasksEnabled);
     }
     /** Direct API calls have no verified Telegram identity and therefore receive no approval tools. */
+    @org.springframework.beans.factory.annotation.Value("${PROJURIS_DEV_ENABLED:false}")
+    private boolean projurisDevEnabled;
+
+    @org.springframework.beans.factory.annotation.Value("${TELEGRAM_ALLOWED_USER_ID:0}")
+    private String projurisAllowedUser;
+
+    private boolean canReadProjuris(long userId) {
+        return projurisDevEnabled && userId > 0 && Long.toString(userId).equals(projurisAllowedUser);
+    }
+
     public List<Map<String,Object>> definitions() { return definitions(0); }
     public List<Map<String,Object>> definitions(long userId) {
         return definitions.stream()
-            .filter(d -> !calendarActivitiesEnabled || !Set.of("createTask","listTasks","completeTask","createReminder","createCalendarEvent").contains(d.get("name")))
-            .filter(d -> calendarActivitiesEnabled && activities!=null && userId>0 || !Set.of("scheduleActivity","listActivities").contains(d.get("name")))
+            .filter(d -> !List.of("listProjurisTasks", "getProjurisTask").contains(d.get("name")) || canReadProjuris(userId))
+            .filter(d -> !calendarActivitiesEnabled || !Set.of("listTasks","completeTask","createReminder","createCalendarEvent").contains(d.get("name")))
+            .filter(d -> calendarActivitiesEnabled && activities!=null && userId>0 || !Set.of("scheduleActivity","listActivities","updateActivityNotice").contains(d.get("name")))
             .filter(definition -> spreadsheetsEnabled || !SPREADSHEET_TOOLS.contains(definition.get("name")))
             .filter(definition -> userId > 0 || !SPREADSHEET_TOOLS.contains(definition.get("name")))
             .filter(definition -> userId > 0 || !"createBusiness".equals(definition.get("name")))
+            .filter(definition -> !calendarActivitiesEnabled || userId > 0 || !"createTask".equals(definition.get("name")))
             .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
                 .contains(definition.get("name")))
             .filter(definition -> reminderToolsEnabled && notificationDeliveryEnabled || !"createReminder".equals(definition.get("name")))
@@ -187,10 +199,12 @@ public class ToolRegistry {
 
     public Result execute(UUID requestId, LlmGateway.ToolCall call, long userId, UUID conversationId) {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
-        if(calendarActivitiesEnabled && Set.of("createTask","listTasks","completeTask","createReminder","createCalendarEvent").contains(call.name()))
+        if(calendarActivitiesEnabled && Set.of("listTasks","completeTask","createReminder","createCalendarEvent").contains(call.name()))
             return failure(call.name(),"As atividades são registradas pela agenda unificada. Use scheduleActivity ou listActivities.");
-        if(Set.of("scheduleActivity","listActivities").contains(call.name()) && (!calendarActivitiesEnabled || activities==null || userId<=0))
+        if(Set.of("scheduleActivity","listActivities","updateActivityNotice").contains(call.name()) && (!calendarActivitiesEnabled || activities==null || userId<=0))
             return failure(call.name(),"Agendamento unificado indisponível para esta solicitação.");
+        if (calendarActivitiesEnabled && "createTask".equals(call.name()) && userId <= 0)
+            return failure(call.name(),"Só o usuário Telegram autorizado pode criar tarefas.");
         if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
             return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
         if (!spreadsheetsEnabled && SPREADSHEET_TOOLS.contains(call.name()))
@@ -210,9 +224,31 @@ public class ToolRegistry {
             if (!args.isObject()) return failure(call.name(),"Argumentos devem ser um objeto JSON.");
             if("createCalendarEvent".equals(call.name()) && !args.has("reminderMinutesBefore"))
                 ((tools.jackson.databind.node.ObjectNode)args).putNull("reminderMinutesBefore");
+            if ("listProjurisTasks".equals(call.name())) {
+                var object = (tools.jackson.databind.node.ObjectNode) args;
+                if (!object.has("client")) object.putNull("client");
+                if (!object.has("dateField")) object.putNull("dateField");
+            }
             var actual=new HashSet<String>(); args.propertyNames().forEach(actual::add);
             if (!actual.equals(fields.get(call.name())))
                 return failure(call.name(),"Campos ausentes ou nao permitidos. Solicite os dados necessarios.");
+            if ("getProjurisTask".equals(call.name())) {
+                if (!canReadProjuris(userId)) return failure(call.name(), "Consulta Projuris indisponível.");
+                var query = new br.com.gabinetedigital.telegram.ProjurisDevQuery(
+                    "todas", null, 1, 10, args.path("taskId").asString(null), false);
+                String report = query.run(mapper, true);
+                return new Result(call.name(), report.startsWith("📋"), report, null);
+            }
+            if ("listProjurisTasks".equals(call.name())) {
+                if (!canReadProjuris(userId)) return failure(call.name(), "Consulta Projuris indisponível.");
+                var query = new br.com.gabinetedigital.telegram.ProjurisDevQuery(
+                    args.path("filter").asString("todas"), args.path("deadline").asString(null),
+                    args.path("page").asInt(1), args.path("pageSize").asInt(5), null,
+                    !"detalhado".equals(args.path("view").asString("")));
+                String report = query.run(mapper, false, "contagem".equals(args.path("view").asString("")),
+                    args.path("client").asString(null), "prevista".equals(args.path("dateField").asString("")));
+                return new Result(call.name(), report.startsWith("📋"), report, null);
+            }
             if ("rememberIntent".equals(call.name())) {
                 if(intents==null || userId<=0 || conversationId==null) return failure(call.name(),"Contexto de conversa indisponível.");
                 return new Result(call.name(),true,"Contexto operacional atualizado.",intents.remember(conversationId,requestId,args));
@@ -224,6 +260,15 @@ public class ToolRegistry {
                 var saved=activities.create(requestId,input);
                 return new Result(call.name(),saved.status().equals("ACTIVE"),saved.status().equals("ACTIVE")
                     ? "Atividade registrada no Google Agenda." : "Atividade aguardando confirmação da Agenda; o sistema tentará sincronizar novamente.",saved);
+            }
+            if ("updateActivityNotice".equals(call.name())) {
+                if (!notificationDeliveryEnabled)
+                    return failure(call.name(), "O envio de avisos no Telegram está desabilitado.");
+                if (!args.path("minutesBefore").isIntegralNumber())
+                    return failure(call.name(), "Informe a antecedência em minutos inteiros.");
+                var saved = activities.updateNotice(UUID.fromString(args.path("activityId").asString()),
+                    Integer.parseInt(args.path("minutesBefore").asString()));
+                return new Result(call.name(), true, "Aviso atualizado na Agenda e no Telegram.", saved);
             }
             if("listActivities".equals(call.name()))
                 return new Result(call.name(),true,"Atividades consultadas.",activities.list(args.path("status").isNull()?null:args.path("status").asString()));

@@ -26,7 +26,10 @@
     { "name": "editFinancialSpreadsheet", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Qualquer alteração na planilha conectada exige aprovação explícita no Telegram." },
     { "name": "submitLegalProtocol", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Protocolos juridicos nao sao executados automaticamente." },
     {"name": "rememberIntent", "autonomy": "AUTOMATIC", "available": true, "rationale": "Estado operacional temporário da própria conversa, sem executar ações externas."},
+    {"name": "updateActivityNotice", "autonomy": "AUTOMATIC", "available": true, "rationale": "Altera somente o aviso pessoal quando o usuário pede explicitamente."},
     {"name": "scheduleActivity", "autonomy": "AUTOMATIC", "available": true, "rationale": "O usuário autorizou registrar automaticamente atividades pessoais no Google Agenda; sem convidados externos, exclusões ou alterações de eventos existentes."},
-    {"name": "listActivities", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta ao registro unificado do usuário Telegram autorizado."}
+    {"name": "listActivities", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta ao registro unificado do usuário Telegram autorizado."},
+    {"name":"listProjurisTasks","autonomy":"READ_ONLY","available":true,"rationale":"Consulta de tarefas no Projuris."},
+    {"name":"getProjurisTask","autonomy":"READ_ONLY","available":true,"rationale":"Consulta o detalhe da tarefa no Projuris."}
   ]
 }

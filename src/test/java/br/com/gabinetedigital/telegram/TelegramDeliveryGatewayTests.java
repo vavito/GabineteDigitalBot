@@ -43,7 +43,7 @@ class TelegramDeliveryGatewayTests {
         var captor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
         verify(client).send(captor.capture(), any(HttpResponse.BodyHandler.class));
         assertThat(captor.getValue().uri().toString())
-            .isEqualTo("https://api.telegram.org/bot12345:fake_token/sendMessage");
+            .isEqualTo("https://api.telegram.org/bot12345:fake_token/sendRichMessage");
         assertThat(captor.getValue().headers().firstValue("Content-Type").orElseThrow())
             .contains("application/json");
     }

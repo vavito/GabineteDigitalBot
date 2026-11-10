@@ -82,6 +82,7 @@ app:
   summary:
     enabled: ${SUMMARY_ENABLED:true}
     worker-delay-ms: ${SUMMARY_WORKER_DELAY_MS:5000}
+    google-tasks-enabled: ${SUMMARY_GOOGLE_TASKS_ENABLED:false}
   telegram:
     attachment-worker-delay-ms: ${TELEGRAM_ATTACHMENT_WORKER_DELAY_MS:5000}
     notifications-enabled: ${TELEGRAM_NOTIFICATIONS_ENABLED:false}

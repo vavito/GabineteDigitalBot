@@ -30,6 +30,13 @@ public class SummarySourcesService {
         return new SummarySnapshot(request, clock.instant(), results);
     }
 
+    public SummarySnapshot collectDaily(SummaryRequest request) {
+        var results = List.of(collectOne(SummarySourceId.GOOGLE_CALENDAR, request),
+            collectOne(SummarySourceId.TASKS, request),
+            collectOne(SummarySourceId.LEGAL_DEADLINES, request));
+        return new SummarySnapshot(request, clock.instant(), results);
+    }
+
     private SummarySourceResult collectOne(SummarySourceId sourceId, SummaryRequest request) {
         SummarySource source = sources.get(sourceId);
         if (source == null) return SummarySourceResult.disconnected(sourceId, "Fonte ainda nao conectada.");

@@ -141,7 +141,7 @@ class TelegramScheduledNotificationTests {
         assertThat(notifications.enqueueDue(eight)).isEqualTo(2);
         var message = delivery(ready);
         assertThat(message.content()).contains("Resumo diário", "Revisar contrato", "Gmail: não conectada", "Google Agenda: falha");
-        assertThat(message.expiresAt()).isEqualTo(today.atTime(13, 0).atZone(ZONE).toInstant());
+        assertThat(message.expiresAt()).isEqualTo(today.atTime(12, 0).atZone(ZONE).toInstant());
         assertThat(receiptStatus(old)).isEqualTo("SKIPPED");
         assertThat(notifications.enqueueDue(eight)).isZero();
     }

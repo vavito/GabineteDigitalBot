@@ -111,7 +111,8 @@ public class AssistantService {
                 if (reply.calls().isEmpty()) {
                     if (reply.text().isBlank()) throw new LlmUnavailableException("A IA nao produziu uma resposta utilizavel.");
                     // Never delegate confirmation of a write or failure to generated prose.
-                    if (results.stream().anyMatch(r -> tools.isWrite(r.name()) || !r.success() && !"rememberIntent".equals(r.name())))
+                    if (results.stream().anyMatch(r -> "listProjurisTasks".equals(r.name())
+                        || tools.isWrite(r.name()) || !r.success() && !"rememberIntent".equals(r.name())))
                         text=AssistantToolResultFormatter.format(results);
                     else text=reply.text();
                     status="COMPLETED"; break;
@@ -131,7 +132,12 @@ public class AssistantService {
                     boolean requiresBusiness=Set.of("registerExpense","createTask").contains(call.name())
                         && !mapper.readTree(call.arguments()).path("businessId").isNull()
                         && mapper.readTree(call.arguments()).path("businessId").isString();
-                    if (isWrite && executedWrites.containsKey(writeKey)) {
+                    var previousProjurisPage = "listProjurisTasks".equals(call.name())
+                        ? results.stream().filter(r -> call.name().equals(r.name()) && r.success()).findFirst()
+                        : java.util.Optional.<ToolRegistry.Result>empty();
+                    if (previousProjurisPage.isPresent()) {
+                        result = previousProjurisPage.get();
+                    } else if (isWrite && executedWrites.containsKey(writeKey)) {
                         result=executedWrites.get(writeKey);
                     } else if (isWrite && businessUnresolved && requiresBusiness) {
                         result=new ToolRegistry.Result(call.name(),false,

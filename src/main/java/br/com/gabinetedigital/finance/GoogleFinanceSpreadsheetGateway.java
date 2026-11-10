@@ -55,6 +55,7 @@ public class GoogleFinanceSpreadsheetGateway {
         "ROW", "LIN", "ROWS", "LINHAS", "COLUMN", "COL", "COLUMNS", "COLUNAS");
     private static final List<Object> EXPENSE_HEADERS = List.of("ID do lançamento", "Data", "Negócio", "Contexto",
         "Valor", "Moeda", "Categoria", "Descrição", "Pagador");
+    private static final List<Object> CATEGORY_HEADERS = List.of("Chave", "Categoria", "Aba", "ID da aba");
 
     private final GoogleOAuthService oauth;
     private final FinanceSpreadsheetConfigService config;
@@ -83,6 +84,7 @@ public class GoogleFinanceSpreadsheetGateway {
     /** Creates a new, app-owned tab with headers and optional typed values or local formulas. */
     public SpreadsheetTab createSpreadsheetTab(String title, List<String> headers, List<SpreadsheetCell> cells) {
         String safeTitle = validateTabTitle(title);
+        requireUnreservedTitle(safeTitle);
         if (headers == null || headers.isEmpty() || headers.size() > MAX_CUSTOM_TAB_COLUMNS
             || headers.stream().anyMatch(header -> header == null || header.isBlank() || header.length() > 100))
             throw new IllegalArgumentException("Informe de 1 a 26 cabeçalhos curtos para a nova aba.");
@@ -279,7 +281,7 @@ public class GoogleFinanceSpreadsheetGateway {
             throw new IllegalArgumentException("Operação da planilha ausente.");
         switch (edit.operation().strip().toLowerCase(Locale.ROOT)) {
             case "create_tab" -> {
-                validateTabTitle(edit.title());
+                requireUnreservedTitle(validateTabTitle(edit.title()));
                 if (edit.headers() == null || edit.headers().isEmpty() || edit.headers().size() > MAX_CUSTOM_TAB_COLUMNS
                     || edit.headers().stream().anyMatch(header -> header == null || header.isBlank() || header.length() > 100))
                     throw new IllegalArgumentException("Informe de 1 a 26 cabeçalhos curtos para a nova aba.");
@@ -291,26 +293,30 @@ public class GoogleFinanceSpreadsheetGateway {
                     throw new IllegalArgumentException("A nova aba fica limitada às linhas 1–2000 e colunas A–Z.");
             }
             case "write_cells" -> {
-                validateExistingTab(edit.tab());
+                String tab = validateExistingTab(edit.tab());
                 requireEditableTab(edit.tab());
+                requireNotManagedExpenseSheetByTitle(tab);
                 if (edit.cells() == null || edit.cells().isEmpty() || edit.cells().size() > MAX_CUSTOM_TAB_CELLS)
                     throw new IllegalArgumentException("Informe de 1 a 40 células para atualizar por vez.");
                 validateCells(edit.cells(), 0);
             }
             case "clear_range" -> {
-                validateExistingTab(edit.tab());
+                String tab = validateExistingTab(edit.tab());
                 requireEditableTab(edit.tab());
+                requireNotManagedExpenseSheetByTitle(tab);
                 if (parseRangeAddress(edit.range()).cells() > 500)
                     throw new IllegalArgumentException("A limpeza está limitada a 500 células por vez.");
             }
             case "rename_tab" -> {
-                validateExistingTab(edit.tab());
-                validateTabTitle(edit.title());
+                String tab = validateExistingTab(edit.tab());
+                requireUnreservedTitle(validateTabTitle(edit.title()));
                 requireSystemTabNotChanged(edit.tab());
+                requireNotManagedExpenseSheetByTitle(tab);
             }
             case "delete_tab" -> {
-                validateExistingTab(edit.tab());
+                String tab = validateExistingTab(edit.tab());
                 requireSystemTabNotChanged(edit.tab());
+                requireNotManagedExpenseSheetByTitle(tab);
             }
             case "format_range" -> {
                 validateExistingTab(edit.tab());
@@ -340,6 +346,7 @@ public class GoogleFinanceSpreadsheetGateway {
                 requireEditableTab(tab);
                 Integer sheetId = findSheetId(sheets, tab);
                 if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                requireNotManagedExpenseSheet(spreadsheetId, tab, sheetId, sheets);
                 if (edit.cells() == null || edit.cells().isEmpty() || edit.cells().size() > MAX_CUSTOM_TAB_CELLS)
                     throw new IllegalArgumentException("Informe de 1 a 40 células para atualizar por vez.");
                 Map<CellAddress, Map<String, Object>> values = new HashMap<>();
@@ -377,6 +384,9 @@ public class GoogleFinanceSpreadsheetGateway {
             case "clear_range" -> {
                 String tab = validateExistingTab(edit.tab());
                 requireEditableTab(tab);
+                Integer sheetId = findSheetId(sheets, tab);
+                if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                requireNotManagedExpenseSheet(spreadsheetId, tab, sheetId, sheets);
                 RangeAddress parsed = parseRangeAddress(edit.range());
                 if (parsed.cells() > 500) throw new IllegalArgumentException("A limpeza está limitada a 500 células por vez.");
                 requireExistingTab(spreadsheetId, tab);
@@ -386,11 +396,13 @@ public class GoogleFinanceSpreadsheetGateway {
             case "rename_tab" -> {
                 String tab = validateExistingTab(edit.tab());
                 String newTitle = validateTabTitle(edit.title());
+                requireUnreservedTitle(newTitle);
                 requireSystemTabNotChanged(tab);
                 if (sheets.stream().anyMatch(sheet -> newTitle.equalsIgnoreCase(sheet.path("title").asString(""))))
                     throw new IllegalArgumentException("Já existe uma aba com esse nome.");
                 Integer sheetId = findSheetId(sheets, tab);
                 if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                requireNotManagedExpenseSheet(spreadsheetId, tab, sheetId, sheets);
                 batchUpdate(spreadsheetId, token, List.of(Map.of("updateSheetProperties", Map.of(
                     "properties", Map.of("sheetId", sheetId, "title", newTitle), "fields", "title"))));
                 return "Aba renomeada de “" + tab + "” para “" + newTitle + "”.";
@@ -400,6 +412,7 @@ public class GoogleFinanceSpreadsheetGateway {
                 requireSystemTabNotChanged(tab);
                 Integer sheetId = findSheetId(sheets, tab);
                 if (sheetId == null) throw new IllegalArgumentException("Não encontrei essa aba na planilha.");
+                requireNotManagedExpenseSheet(spreadsheetId, tab, sheetId, sheets);
                 if (sheets.size() <= 1) throw new IllegalStateException("O Google Sheets exige pelo menos uma aba.");
                 batchUpdate(spreadsheetId, token, List.of(Map.of("deleteSheet", Map.of("sheetId", sheetId))));
                 return "Aba “" + tab + "” excluída.";
@@ -429,14 +442,52 @@ public class GoogleFinanceSpreadsheetGateway {
     public record SpreadsheetEdit(String operation, String tab, String title, String range,
                                   List<String> headers, List<SpreadsheetCell> cells, String format) {}
 
-    public String syncExpense(ExpenseMetricsService.ExpenseSheetRow expense) {
+    public synchronized String syncExpense(ExpenseMetricsService.ExpenseSheetRow expense) {
         String spreadsheetId = ensureSpreadsheet();
         String tabName = ensureCategoryTab(spreadsheetId, expense.category());
-        if (!containsExpense(spreadsheetId, tabName, expense.id().toString())) {
-            append(spreadsheetId, quote(tabName) + "!A:I", List.of(List.of(
-                expense.id().toString(), expense.occurredOn().toString(), expense.businessName(),
-                expense.financialContext(), expense.amount(), expense.currency(), expense.category(),
-                safeCell(expense.description()), safeCell(expense.payer()))));
+        String expenseId = expense.id().toString();
+        List<Object> expected = List.of(expenseId, expense.occurredOn().toString(), safeCell(expense.businessName()),
+            safeCell(expense.financialContext()), expense.amount(), expense.currency(), expense.category(),
+            safeCell(expense.description()), safeCell(expense.payer()));
+        ExistingExpense existing = findExpense(spreadsheetId, tabName, expenseId);
+        if (existing != null) {
+            verifyExpenseMatches(existing, expected, expenseId, tabName);
+            return tabName;
+        }
+
+        try {
+            JsonNode appendResult = append(spreadsheetId, quote(tabName) + "!A:I", List.of(expected));
+            boolean acknowledged = appendResult != null
+                && appendResult.path("updates").path("updatedRows").asInt(0) == 1
+                && !appendResult.path("updates").path("updatedRange").asString("").isBlank();
+            ExistingExpense written = findExpense(spreadsheetId, tabName, expenseId);
+            if (written == null)
+                throw new SpreadsheetSyncException(SpreadsheetSyncException.Outcome.UNKNOWN,
+                    acknowledged ? "O Google confirmou a escrita, mas a releitura não encontrou o lançamento."
+                        : "A API não confirmou a escrita e a releitura não encontrou o lançamento.");
+            verifyExpenseMatches(written, expected, expenseId, tabName);
+        } catch (GoogleAuthorizationRequiredException authorizationRequired) {
+            throw authorizationRequired;
+        } catch (SpreadsheetSyncException knownOutcome) {
+            throw knownOutcome;
+        } catch (RuntimeException writeOrReadFailure) {
+            // A timeout can happen after Sheets applied the append. Reconcile by stable UUID before surfacing it.
+            try {
+                ExistingExpense recovered = findExpense(spreadsheetId, tabName, expenseId);
+                if (recovered != null) {
+                    verifyExpenseMatches(recovered, expected, expenseId, tabName);
+                    return tabName;
+                }
+            } catch (GoogleAuthorizationRequiredException authorizationRequired) {
+                throw authorizationRequired;
+            } catch (SpreadsheetSyncException conflict) {
+                throw conflict;
+            } catch (RuntimeException reconciliationFailure) {
+                writeOrReadFailure.addSuppressed(reconciliationFailure);
+            }
+            throw new SpreadsheetSyncException(SpreadsheetSyncException.Outcome.UNKNOWN,
+                "Não foi possível confirmar se a planilha recebeu o lançamento; a exportação foi pausada para conferência.",
+                writeOrReadFailure);
         }
         return tabName;
     }
@@ -526,8 +577,9 @@ public class GoogleFinanceSpreadsheetGateway {
             throw new IllegalStateException("As abas iniciais da planilha não foram confirmadas.");
         ensureHeader(id, token, SUMMARY_TAB, List.of("Gabinete Digital", "Resumo de despesas"));
         ensureHeader(id, token, CATEGORIES_TAB, List.of("Chave", "Categoria", "Aba"));
+        ensureCategoryHeader(id);
         styleHeader(id, token, summaryId, 2);
-        styleHeader(id, token, categoriesId, 3);
+        styleHeader(id, token, categoriesId, 4);
         config.markReady(id);
         return id;
     }
@@ -535,23 +587,41 @@ public class GoogleFinanceSpreadsheetGateway {
     private String ensureCategoryTab(String spreadsheetId, String category) {
         if (category == null || category.isBlank()) throw new IllegalArgumentException("Categoria da despesa ausente.");
         String key = categoryKey(category);
-        String mappingRange = quote(CATEGORIES_TAB) + "!A2:C" + (MAX_CATEGORY_MAP_ROWS + 1);
+        String token = oauth.accessToken(SCOPE);
+        ensureCategoryHeader(spreadsheetId);
+        String mappingRange = quote(CATEGORIES_TAB) + "!A2:D" + (MAX_CATEGORY_MAP_ROWS + 1);
         List<List<Object>> mappings = read(spreadsheetId, mappingRange);
-        for (List<Object> mapping : mappings) {
-            if (mapping.size() >= 3 && key.equals(String.valueOf(mapping.get(0)))) {
-                String tabName = String.valueOf(mapping.get(2));
-                ensureTabExists(spreadsheetId, tabName);
-                return tabName;
-            }
+        for (int index = 0; index < mappings.size(); index++) {
+            List<Object> mapping = mappings.get(index);
+            if (mapping.size() < 3 || !key.equals(String.valueOf(mapping.get(0)))) continue;
+            String mappedTitle = String.valueOf(mapping.get(2));
+            List<JsonNode> currentSheets = sheetProperties(getSpreadsheet(spreadsheetId, token));
+            Integer storedId = mapping.size() >= 4 ? parseSheetId(mapping.get(3)) : null;
+            JsonNode managedSheet = storedId == null ? null : currentSheets.stream()
+                .filter(candidate -> candidate.path("sheetId").asInt(-1) == storedId).findFirst().orElse(null);
+            if (storedId != null && managedSheet == null)
+                throw new IllegalStateException("A aba financeira foi removida; a exportação requer reconciliação.");
+            if (managedSheet == null) managedSheet = currentSheets.stream()
+                .filter(candidate -> mappedTitle.equals(candidate.path("title").asString(""))).findFirst().orElse(null);
+            if (managedSheet == null)
+                throw new IllegalStateException("A aba registrada em Categorias foi removida; requer reconciliação.");
+            int sheetId = managedSheet.path("sheetId").asInt(-1);
+            if (sheetId < 0) throw new IllegalStateException("O identificador da aba financeira está inválido.");
+            String currentTitle = managedSheet.path("title").asString(mappedTitle);
+            ensureHeader(spreadsheetId, token, currentTitle, EXPENSE_HEADERS);
+            if (storedId == null || !currentTitle.equals(mappedTitle))
+                update(spreadsheetId, quote(CATEGORIES_TAB) + "!C" + (index + 2) + ":D" + (index + 2),
+                    List.of(List.of(currentTitle, sheetId)));
+            return currentTitle;
         }
 
-        JsonNode metadata = getSpreadsheet(spreadsheetId, oauth.accessToken(SCOPE));
+        JsonNode metadata = getSpreadsheet(spreadsheetId, token);
         List<JsonNode> sheets = sheetProperties(metadata);
         String tabName = uniqueCategoryTitle(category, sheets);
         Integer sheetId = findSheetId(sheets, tabName);
         if (sheetId == null) {
             try {
-                batchUpdate(spreadsheetId, oauth.accessToken(SCOPE), List.of(addSheetRequest(tabName, sheets.size())));
+                batchUpdate(spreadsheetId, token, List.of(addSheetRequest(tabName, sheets.size())));
             } catch (RuntimeException possiblyApplied) {
                 // The request may have created the tab even if its response was lost; check before retrying.
                 metadata = getSpreadsheet(spreadsheetId, oauth.accessToken(SCOPE));
@@ -566,25 +636,65 @@ public class GoogleFinanceSpreadsheetGateway {
                 if (sheetId == null) throw new IllegalStateException("A aba da categoria não foi criada.");
             }
         }
-        ensureHeader(spreadsheetId, oauth.accessToken(SCOPE), tabName, EXPENSE_HEADERS);
-        styleHeader(spreadsheetId, oauth.accessToken(SCOPE), sheetId, EXPENSE_HEADERS.size());
-        append(spreadsheetId, quote(CATEGORIES_TAB) + "!A:C", List.of(List.of(key, category.strip(), tabName)));
+        ensureHeader(spreadsheetId, token, tabName, EXPENSE_HEADERS);
+        styleHeader(spreadsheetId, token, sheetId, EXPENSE_HEADERS.size());
+        int emptyMappingRow = -1;
+        for (int index = 0; index < mappings.size(); index++) {
+            List<Object> mapping = mappings.get(index);
+            if (mapping.stream().allMatch(value -> value == null || String.valueOf(value).isBlank())) {
+                emptyMappingRow = index + 2;
+                break;
+            }
+        }
+        if (emptyMappingRow < 0) emptyMappingRow = mappings.size() + 2;
+        if (emptyMappingRow > MAX_CATEGORY_MAP_ROWS + 1)
+            throw new IllegalStateException("A planilha atingiu o limite de categorias; requer reconciliação.");
+        update(spreadsheetId, quote(CATEGORIES_TAB) + "!A" + emptyMappingRow + ":D" + emptyMappingRow,
+            List.of(List.of(key, category.strip(), tabName, sheetId)));
         return tabName;
     }
 
-    private void ensureTabExists(String spreadsheetId, String tabName) {
-        if (findSheetId(sheetProperties(getSpreadsheet(spreadsheetId, oauth.accessToken(SCOPE))), tabName) == null)
-            throw new IllegalStateException("A aba registrada em Categorias foi removida; requer reconciliação.");
+    private ExistingExpense findExpense(String spreadsheetId, String tabName, String expenseId) {
+        List<List<Object>> ids = read(spreadsheetId, quote(tabName) + "!A2:A" + (MAX_EXPENSE_ROWS + 1));
+        List<Integer> matches = new ArrayList<>();
+        for (int index = 0; index < ids.size(); index++) {
+            List<Object> row = ids.get(index);
+            if (!row.isEmpty() && expenseId.equals(String.valueOf(row.getFirst()))) matches.add(index + 2);
+        }
+        if (matches.isEmpty()) {
+            if (ids.size() >= MAX_EXPENSE_ROWS)
+                throw new IllegalStateException("A aba da categoria atingiu o limite de conferência de lançamentos.");
+            return null;
+        }
+        if (matches.size() > 1)
+            throw new SpreadsheetSyncException(SpreadsheetSyncException.Outcome.CONFLICT,
+                "O identificador " + expenseId + " aparece mais de uma vez na aba “" + tabName + ".");
+        int row = matches.getFirst();
+        return new ExistingExpense(row, read(spreadsheetId, quote(tabName) + "!A" + row + ":I" + row)
+            .stream().findFirst().orElse(List.of()));
     }
 
-    private boolean containsExpense(String spreadsheetId, String tabName, String expenseId) {
-        List<List<Object>> ids = read(spreadsheetId, quote(tabName) + "!A2:A" + (MAX_EXPENSE_ROWS + 1));
-        for (List<Object> row : ids)
-            if (!row.isEmpty() && expenseId.equals(String.valueOf(row.getFirst()))) return true;
-        if (ids.size() >= MAX_EXPENSE_ROWS)
-            throw new IllegalStateException("A aba da categoria atingiu o limite de conferência de lançamentos.");
-        return false;
+    private static void verifyExpenseMatches(ExistingExpense existing, List<Object> expected, String expenseId, String tabName) {
+        List<Object> actual = new ArrayList<>(existing.values());
+        while (actual.size() < expected.size()) actual.add("");
+        if (actual.size() != expected.size())
+            throw new SpreadsheetSyncException(SpreadsheetSyncException.Outcome.CONFLICT,
+                "O lançamento " + expenseId + " tem campos divergentes na aba “" + tabName + ".");
+        for (int index = 0; index < expected.size(); index++) {
+            Object wanted = expected.get(index);
+            Object found = actual.get(index);
+            boolean equal;
+            if (wanted instanceof BigDecimal decimal) {
+                try { equal = new BigDecimal(String.valueOf(found)).compareTo(decimal) == 0; }
+                catch (NumberFormatException invalid) { equal = false; }
+            } else equal = String.valueOf(wanted).equals(String.valueOf(found));
+            if (!equal)
+                throw new SpreadsheetSyncException(SpreadsheetSyncException.Outcome.CONFLICT,
+                    "O lançamento " + expenseId + " já existe, mas seus dados divergem na aba “" + tabName + ".");
+        }
     }
+
+    private record ExistingExpense(int row, List<Object> values) {}
 
     private void ensureHeader(String spreadsheetId, String accessToken, String tab, List<?> header) {
         List<List<Object>> values = read(spreadsheetId, quote(tab) + "!A1:" + column(header.size()) + "1");
@@ -617,12 +727,12 @@ public class GoogleFinanceSpreadsheetGateway {
         }
     }
 
-    private void append(String spreadsheetId, String range, List<List<Object>> values) {
+    private JsonNode append(String spreadsheetId, String range, List<List<Object>> values) {
         try {
-            rest.post().uri(appendUri(spreadsheetId, range))
+            return rest.post().uri(appendUri(spreadsheetId, range))
                 .headers(headers -> headers.setBearerAuth(oauth.accessToken(SCOPE)))
                 .body(Map.of("majorDimension", "ROWS", "values", values))
-                .retrieve().toBodilessEntity();
+                .retrieve().body(JsonNode.class);
         } catch (RestClientResponseException failure) {
             throw handleApiFailure(failure, "Falha ao gravar dados na planilha financeira.");
         }
@@ -669,13 +779,120 @@ public class GoogleFinanceSpreadsheetGateway {
     }
 
     private void requireEditableTab(String tab) {
-        if (CATEGORIES_TAB.equalsIgnoreCase(tab))
-            throw new IllegalArgumentException("A aba Categorias é usada internamente para manter a relação entre categorias e abas.");
+        if (CATEGORIES_TAB.equalsIgnoreCase(tab) || SUMMARY_TAB.equalsIgnoreCase(tab))
+            throw new IllegalArgumentException("Essa aba é gerenciada pelo aplicativo; edições de conteúdo não estão disponíveis por esta operação.");
+    }
+
+    private void requireNotManagedExpenseSheet(String spreadsheetId, String tab, int sheetId, List<JsonNode> sheets) {
+        if (protectedManagedSheetIds(spreadsheetId, sheets).contains(sheetId))
+            throw new IllegalArgumentException("A aba “" + tab + "” é gerenciada pelo aplicativo e não pode ser alterada por uma edição genérica.");
+    }
+
+    private void requireNotManagedExpenseSheetByTitle(String tab) {
+        FinanceSpreadsheetConfigService.Config current = config.get();
+        if (!"READY".equals(current.status()) || current.spreadsheetId() == null) return;
+        List<JsonNode> sheets = sheetProperties(getSpreadsheet(current.spreadsheetId(), oauth.accessToken(SCOPE)));
+        Integer sheetId = findSheetId(sheets, tab);
+        if (sheetId != null && protectedManagedSheetIds(current.spreadsheetId(), sheets, false).contains(sheetId))
+            throw new IllegalArgumentException("A aba “" + tab + "” é gerenciada pelo aplicativo e não pode ser alterada por uma edição genérica.");
+    }
+
+    private Set<Integer> protectedManagedSheetIds(String spreadsheetId, List<JsonNode> sheets) {
+        return protectedManagedSheetIds(spreadsheetId, sheets, true);
+    }
+
+    private Set<Integer> protectedManagedSheetIds(String spreadsheetId, List<JsonNode> sheets, boolean persistLegacyIds) {
+        Set<Integer> result = new HashSet<>();
+        Map<String, Integer> idsByTitle = new HashMap<>();
+        sheets.forEach(sheet -> idsByTitle.put(sheet.path("title").asString(""), sheet.path("sheetId").asInt(-1)));
+        List<List<Object>> mappings = read(spreadsheetId,
+            quote(CATEGORIES_TAB) + "!A2:D" + (MAX_CATEGORY_MAP_ROWS + 1));
+        for (int index = 0; index < mappings.size(); index++) {
+            List<Object> mapping = mappings.get(index);
+            if (mapping.size() < 3) continue;
+            String title = String.valueOf(mapping.get(2));
+            Integer sheetId = mapping.size() >= 4 ? parseSheetId(mapping.get(3)) : null;
+            if (sheetId == null) sheetId = idsByTitle.get(title);
+            if (sheetId != null && sheetId >= 0) {
+                result.add(sheetId);
+                if (persistLegacyIds && (mapping.size() < 4 || mapping.get(3) == null || String.valueOf(mapping.get(3)).isBlank())) {
+                    ensureCategoryHeader(spreadsheetId);
+                    update(spreadsheetId, quote(CATEGORIES_TAB) + "!D" + (index + 2), List.of(List.of(sheetId)));
+                }
+            }
+        }
+        // Header recognition protects legacy managed tabs, including ones renamed before this ID mapping existed.
+        result.addAll(sheetsWithManagedHeaders(spreadsheetId, sheets));
+        return result;
+    }
+
+    private Set<Integer> sheetsWithManagedHeaders(String spreadsheetId, List<JsonNode> sheets) {
+        Set<Integer> result = new HashSet<>();
+        if (sheets.isEmpty()) return result;
+        try {
+            for (int start = 0; start < sheets.size(); start += 40) {
+                int end = Math.min(start + 40, sheets.size());
+                var builder = UriComponentsBuilder.fromUriString(API + "/{id}/values:batchGet");
+                for (int index = start; index < end; index++)
+                    builder.queryParam("ranges", quote(sheets.get(index).path("title").asString("")) + "!A1:I1");
+                URI uri = builder.queryParam("valueRenderOption", "UNFORMATTED_VALUE")
+                    .encode(StandardCharsets.UTF_8).buildAndExpand(Map.of("id", spreadsheetId)).toUri();
+                JsonNode response = rest.get().uri(uri).headers(headers -> headers.setBearerAuth(oauth.accessToken(SCOPE)))
+                    .retrieve().body(JsonNode.class);
+                JsonNode ranges = response == null ? null : response.path("valueRanges");
+                if (ranges == null || !ranges.isArray() || ranges.size() != end - start)
+                    throw new IllegalStateException("Não foi possível identificar todas as abas financeiras gerenciadas.");
+                for (int localIndex = 0; localIndex < ranges.size(); localIndex++) {
+                    JsonNode values = ranges.get(localIndex).path("values");
+                    if (!values.isArray() || values.isEmpty() || !values.get(0).isArray()) continue;
+                    List<String> header = new ArrayList<>();
+                    values.get(0).forEach(value -> header.add(value.isNumber()
+                        ? value.numberValue().toString() : value.asString("")));
+                    boolean expenseTab = header.size() >= EXPENSE_HEADERS.size()
+                        && EXPENSE_HEADERS.stream().map(String::valueOf).toList()
+                            .equals(header.subList(0, EXPENSE_HEADERS.size()));
+                    boolean summaryTab = header.size() >= 2
+                        && "Gabinete Digital".equals(header.get(0)) && "Resumo de despesas".equals(header.get(1));
+                    boolean categoriesTab = header.size() >= 3
+                        && List.of("Chave", "Categoria", "Aba").equals(header.subList(0, 3));
+                    if (expenseTab || summaryTab || categoriesTab) {
+                        int id = sheets.get(start + localIndex).path("sheetId").asInt(-1);
+                        if (id >= 0) result.add(id);
+                    }
+                }
+            }
+            return result;
+        } catch (RestClientResponseException failure) {
+            throw handleApiFailure(failure, "Falha ao identificar as abas financeiras gerenciadas.");
+        }
+    }
+
+    private void ensureCategoryHeader(String spreadsheetId) {
+        List<List<Object>> rows = read(spreadsheetId, quote(CATEGORIES_TAB) + "!A1:D1");
+        if (rows.isEmpty() || rows.getFirst().size() < 3
+            || !rows.getFirst().subList(0, 3).equals(List.of("Chave", "Categoria", "Aba")))
+            throw new IllegalStateException("O cabeçalho interno da aba Categorias foi alterado; requer reconciliação.");
+        List<Object> header = rows.getFirst();
+        if (header.size() < 4 || String.valueOf(header.get(3)).isBlank())
+            update(spreadsheetId, quote(CATEGORIES_TAB) + "!D1", List.of(List.of(CATEGORY_HEADERS.get(3))));
+        else if (!CATEGORY_HEADERS.get(3).equals(String.valueOf(header.get(3))))
+            throw new IllegalStateException("A coluna D da aba Categorias está em uso; requer reconciliação.");
+    }
+
+    private static Integer parseSheetId(Object value) {
+        if (value == null) return null;
+        try { return new BigDecimal(String.valueOf(value)).intValueExact(); }
+        catch (ArithmeticException | NumberFormatException invalid) { return null; }
     }
 
     private void requireSystemTabNotChanged(String tab) {
         if (SUMMARY_TAB.equalsIgnoreCase(tab) || CATEGORIES_TAB.equalsIgnoreCase(tab))
             throw new IllegalArgumentException("As abas Resumo e Categorias são estruturais e não podem ser renomeadas ou excluídas.");
+    }
+
+    private static void requireUnreservedTitle(String title) {
+        if (SUMMARY_TAB.equalsIgnoreCase(title) || CATEGORIES_TAB.equalsIgnoreCase(title))
+            throw new IllegalArgumentException("Esse nome é reservado para uma aba interna da planilha.");
     }
 
     private void ensureGridSize(String spreadsheetId, String token, int sheetId, int requiredRows,
@@ -1041,12 +1258,15 @@ public class GoogleFinanceSpreadsheetGateway {
 
     private static URI valuesUri(String id, String range) {
         return UriComponentsBuilder.fromUriString(API + "/{id}/values/{range}")
+            .queryParam("valueRenderOption", "UNFORMATTED_VALUE")
             .encode(StandardCharsets.UTF_8).buildAndExpand(Map.of("id", id, "range", range)).toUri();
     }
 
     private static URI appendUri(String id, String range) {
         return UriComponentsBuilder.fromUriString(API + "/{id}/values/{range}:append")
             .queryParam("valueInputOption", "RAW").queryParam("insertDataOption", "INSERT_ROWS")
+            .queryParam("includeValuesInResponse", "true")
+            .queryParam("responseValueRenderOption", "UNFORMATTED_VALUE")
             .encode(StandardCharsets.UTF_8).buildAndExpand(Map.of("id", id, "range", range)).toUri();
     }
 

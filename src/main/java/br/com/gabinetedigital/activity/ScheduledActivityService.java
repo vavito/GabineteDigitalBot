@@ -108,6 +108,24 @@ public class ScheduledActivityService {
         return applyRemote(id,result.value());
     }
 
+    public ScheduledActivity updateNotice(UUID id, int minutesBefore) {
+        if (minutesBefore < 0 || minutesBefore > 10080)
+            throw new IllegalArgumentException("A antecedência deve estar entre 0 e 10080 minutos.");
+        return tx.execute(transaction -> {
+            var activity = required(id, true);
+            if (!activity.status().equals("ACTIVE") || activity.startsAt() == null)
+                throw new IllegalArgumentException("Escolha uma atividade ativa com horário definido.");
+            if (!activity.startsAt().minusSeconds(minutesBefore * 60L).isAfter(Instant.now()))
+                throw new IllegalArgumentException("O novo horário do aviso já passou.");
+            var options = new CalendarEventOptions(true, minutesBefore, !activity.kind().equals("EVENT"), id.toString());
+            var result = calendar.configureEvent(activity.calendarId(), activity.calendarEventId(),
+                ZoneId.of(activity.timeZone()), options);
+            if (result.status() != IntegrationStatus.AVAILABLE)
+                throw new IllegalArgumentException(result.message());
+            return applyRemote(id, result.value());
+        });
+    }
+
     private ScheduledActivity failedSync(UUID id,String message) {
         return tx.execute(t->{
             var activity=required(id,true);
@@ -123,12 +141,17 @@ public class ScheduledActivityService {
         var activity=required(id,false);
         if(activity.status().equals("PENDING")) return synchronize(id);
         if(!activity.status().equals("ACTIVE")) return activity;
-        var result=calendar.getEvent(activity.calendarId(),activity.calendarEventId(),ZoneId.of(activity.timeZone()));
-        if(result.status()!=IntegrationStatus.AVAILABLE) {
-            jdbc.update("update scheduled_activities set last_error=?,next_sync_at=? where id=?",bounded(result.message(),500),stamp(Instant.now().plusSeconds(60)),id);
-            return required(id,false);
-        }
-        return result.value().isEmpty() ? cancelMirror(id) : applyRemote(id,result.value().get());
+        return tx.execute(transaction -> {
+            var current = required(id, true);
+            if (!current.status().equals("ACTIVE")) return current;
+            var result = calendar.getEvent(current.calendarId(), current.calendarEventId(), ZoneId.of(current.timeZone()));
+            if (result.status() != IntegrationStatus.AVAILABLE) {
+                jdbc.update("update scheduled_activities set last_error=?,next_sync_at=? where id=?",
+                    bounded(result.message(), 500), stamp(Instant.now().plusSeconds(60)), id);
+                return required(id, false);
+            }
+            return result.value().isEmpty() ? cancelMirror(id) : applyRemote(id, result.value().get());
+        });
     }
 
     private ScheduledActivity cancelMirror(UUID id) {

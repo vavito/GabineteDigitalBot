@@ -86,13 +86,12 @@ class CalendarActivityFlowTests {
     @Test void legacyImportsAreIdempotentAndPreserveNotificationChoices() {
         Instant due=Instant.now().plusSeconds(3600);
         var old=h.reminders.create(new CreateReminder(UUID.randomUUID(),"Lembrete antigo",due.atZone(ZoneId.of("America/Sao_Paulo")).toLocalDateTime(),null));
-        when(h.tasks.listTasks(any(),anyInt())).thenReturn(IntegrationResult.available(List.of(
-            new GoogleTaskRecord("dated","Tinta",null,TaskStatus.PENDING,h.tomorrow()),new GoogleTaskRecord("undated","Conferir recibos",null,TaskStatus.PENDING,null)),"ok",false));
-        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.tasks,h.jdbc,h.mapper);
+        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.jdbc,h.mapper);
         migration.migrate();migration.migrate();
-        assertThat(h.activities.list(null)).hasSize(3);assertThat(h.activities.list("NEEDS_DATE")).hasSize(1);
+        assertThat(h.activities.list(null)).hasSize(1);
         assertThat(h.reminders.find(old.id()).orElseThrow().status()).isEqualTo(ReminderStatus.CANCELLED);
-        assertThat(h.calendar.actualCreates).isEqualTo(2);
+        assertThat(h.calendar.actualCreates).isEqualTo(1);
+        verifyNoInteractions(h.tasks);
     }
     @Test void unifiedToolsHideOldPathsAndRequireAuthorizedIdentity() {
         assertThat(h.tools.definitions(123)).extracting(t->t.get("name")).contains("scheduleActivity","listActivities")
@@ -109,7 +108,7 @@ class CalendarActivityFlowTests {
         h.jdbc.update("insert into pending_actions(id,action_name,status,created_at,parameters_json) values (?,'createCalendarEvent','EXECUTED',?,?)",
             action,java.sql.Timestamp.from(Instant.now()),h.mapper.writeValueAsString(parameters));
         h.calendar.events.put(eventId,new CalendarEvent(eventId,"primary","Consulta",start,start.plusSeconds(1800),null,null));
-        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.tasks,h.jdbc,h.mapper);
+        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.jdbc,h.mapper);
         migration.migrate();migration.migrate();
         assertThat(h.activities.list(null)).hasSize(1);assertThat(h.activities.list(null).getFirst().calendarEventId()).isEqualTo(eventId);
         assertThat(h.calendar.actualCreates).isZero();assertThat(h.calendar.events).hasSize(1);

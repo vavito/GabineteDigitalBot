@@ -249,3 +249,15 @@ Objetivo: disponibilizar uma primeira versão utilizável com capacidade de recu
 Google Tasks passa a ser substituído por atividades no Calendar; sua autorização existente é usada apenas para importar os registros antigos. O fluxo antigo de lembrete local é desabilitado. Ver `UNIFIED_CALENDAR_ACTIVITIES.md`.
 
 | 26/10/2026 | Agenda unificada publicada em `0bba531`, deploy `dep-dbfugvsipgvc73dulta0` live. V26 aplicada; RLS forçado e política de `gabinete_bot`, sem SELECT para anon/authenticated. Health UP; logs confirmam Calendar activities=true, notifications=true, Google Tasks=false e legacyReminders=false. Migração: duas tarefas antigas com data e um evento existente ativos, todos sem aviso; zero PENDING/NEEDS_DATE. 51 testes automatizados e sete cenários com modelo real aprovados. |
+
+## Polimento do fluxo de planilhas
+
+| ID | Status | Entrega | Evidência |
+| --- | --- | --- | --- |
+| SHEETS.1 | Em andamento | Proteger abas financeiras e conferir exportações | Edições genéricas bloqueadas nas abas identificadas como `Resumo`, `Categorias` ou despesas gerenciadas por ID/cabeçalho. Exportação compara todos os campos, relê a linha após `append` e interrompe em divergência ou resultado incerto. Compilação Maven passou; testes comportamentais pendentes. Proteção contra concorrência entre instâncias ainda precisa de reserva distribuída antes de escalar o backend. |
+| SHEETS.2 | Backlog | Contextualizar abas e categorias | Schema semântico, aliases de categorias e proteção conservadora de abas desconhecidas |
+| SHEETS.3 | Backlog | Busca e métricas completas | Filtros por categoria/descrição, paginação e semântica estável de “último lançamento” |
+| SHEETS.4 | Backlog | Corrigir e excluir despesas pelo domínio | Propostas com versão, auditoria e sincronização recuperável com o Google Sheets |
+| SHEETS.5 | Backlog | Refinar linguagem natural e regressões | Corpus ampliado para os fluxos e permissões já implementados |
+
+| 04/11/2026 | SHEETS.1 iniciada localmente: proteção por `sheetId` e reconhecimento de cabeçalhos, conferência completa por UUID após exportação e bloqueio de repetição automática quando o resultado é incerto. Nenhuma alteração publicada no Render ou feita na planilha real. Compilação passou; testes comportamentais e reserva distribuída pendentes. |

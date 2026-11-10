@@ -29,7 +29,7 @@ class SummaryRunTests {
         jdbc.update("delete from background_jobs");
     }
 
-    @Test void schedulesOneJobForTheLocalDateAtSevenInSaoPaulo() {
+    @Test void schedulesOneJobForTheLocalDateAtSixInSaoPaulo() {
         var first = runs.scheduleCurrentDate(Instant.parse("2026-10-23T12:00:00Z"));
         var repeated = runs.scheduleCurrentDate(Instant.parse("2026-10-23T16:00:00Z"));
 
@@ -39,7 +39,7 @@ class SummaryRunTests {
         assertThat(first.status()).isEqualTo(SummaryRunStatus.QUEUED);
         var availableAt = jdbc.queryForObject("select available_at from background_jobs where id = ?",
             Timestamp.class, first.jobId()).toInstant();
-        assertThat(availableAt).isEqualTo(LocalDate.of(2026, 10, 23).atTime(LocalTime.of(7, 0))
+        assertThat(availableAt).isEqualTo(LocalDate.of(2026, 10, 23).atTime(LocalTime.of(6, 0))
             .atZone(SummaryRunService.TIME_ZONE).toInstant());
         assertThat(jdbc.queryForObject("select count(*) from summary_runs", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from background_jobs", Integer.class)).isEqualTo(1);

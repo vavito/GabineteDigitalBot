@@ -249,12 +249,14 @@ public class GoogleCalendarApiGateway implements CalendarGateway {
         if (start.hasNonNull("date") && end.hasNonNull("date")) {
             LocalDate startDate = LocalDate.parse(start.path("date").asString());
             LocalDate endDate = LocalDate.parse(end.path("date").asString());
-            return new CalendarEvent(id, calendarId, title, null, null, startDate, endDate, metadata);
+            return new CalendarEvent(id, calendarId, title, null, null, startDate, endDate, metadata,
+                item.path("description").asString(null), item.path("htmlLink").asString(null));
         }
         if (start.hasNonNull("dateTime") && end.hasNonNull("dateTime")) {
             Instant startsAt = parseInstant(start.path("dateTime").asString(), start.path("timeZone").asString(""), timeZone);
             Instant endsAt = parseInstant(end.path("dateTime").asString(), end.path("timeZone").asString(""), timeZone);
-            return new CalendarEvent(id, calendarId, title, startsAt, endsAt, null, null, metadata);
+            return new CalendarEvent(id, calendarId, title, startsAt, endsAt, null, null, metadata,
+                item.path("description").asString(null), item.path("htmlLink").asString(null));
         }
         return null;
     }

@@ -71,6 +71,7 @@ app:
       state-ttl-seconds: ${GOOGLE_OAUTH_STATE_TTL_SECONDS:600}
     spreadsheets:
       enabled: ${GOOGLE_SHEETS_ENABLED:false}
+      single-summary: ${GOOGLE_SHEETS_SINGLE_SUMMARY:false}
       worker-delay-ms: ${GOOGLE_SHEETS_WORKER_DELAY_MS:5000}
     tasks:
       enabled: ${GOOGLE_TASKS_ENABLED:false}

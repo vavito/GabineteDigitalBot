@@ -1,5 +1,7 @@
 {
   "actions": [
+    { "name": "listExpenseCategories", "autonomy": "READ_ONLY", "available": true, "rationale": "Descobre categorias ativas e aliases sem criar ou alterar cadastros." },
+    { "name": "createExpenseCategory", "autonomy": "AUTOMATIC", "available": true, "rationale": "Criação de categoria expressamente solicitada pelo usuário Telegram." },
     { "name": "registerExpense", "autonomy": "AUTOMATIC", "available": true, "rationale": "Registro local expressamente autorizado quando todos os campos forem validos." },
     { "name": "createBusiness", "autonomy": "AUTOMATIC", "available": true, "rationale": "Cadastra um negócio no banco do app somente quando o usuário pedir explicitamente e o contexto financeiro estiver definido." },
     { "name": "createTask", "autonomy": "AUTOMATIC", "available": true, "rationale": "Criação de tarefa no Google Tasks autorizada quando os dados estiverem completos." },
@@ -10,9 +12,10 @@
     { "name": "completeTask", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Conclusão de tarefa no Google Tasks exige aprovação explícita." },
     { "name": "listExpenses", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura." },
     { "name": "getExpenseMetrics", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta e calcula no backend métricas determinísticas das despesas registradas." },
+    { "name": "updateExpense", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Alterações de despesas exibem antes/depois e só são aplicadas após aprovação explícita no Telegram; a sincronização com a planilha é durável." },
     { "name": "updateTask", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Alteracao de registro local requer aprovacao ate autorizacao mais especifica." },
     { "name": "cancelReminder", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Cancelamento altera um agendamento existente e requer aprovacao." },
-    { "name": "deleteExpense", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Exclusoes exigem aprovacao explicita." },
+    { "name": "deleteExpense", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Exclusões lógicas de despesas exibem o registro exato e só ocorrem após aprovação no Telegram; a sincronização com a planilha é durável." },
     { "name": "deleteTask", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Exclusoes exigem aprovacao explicita." },
     { "name": "sendEmail", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Envios a terceiros exigem aprovacao explicita." },
     { "name": "getCalendarEvents", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta somente leitura dos eventos autorizados." },
@@ -26,6 +29,7 @@
     { "name": "editFinancialSpreadsheet", "autonomy": "REQUIRES_APPROVAL", "available": true, "rationale": "Qualquer alteração na planilha conectada exige aprovação explícita no Telegram." },
     { "name": "submitLegalProtocol", "autonomy": "REQUIRES_APPROVAL", "available": false, "rationale": "Protocolos juridicos nao sao executados automaticamente." },
     {"name": "rememberIntent", "autonomy": "AUTOMATIC", "available": true, "rationale": "Estado operacional temporário da própria conversa, sem executar ações externas."},
+    {"name":"rescheduleActivity","autonomy":"AUTOMATIC","available":true,"rationale":"Altera apenas o horário da atividade pessoal identificada quando solicitado explicitamente pelo usuário."},
     {"name": "updateActivityNotice", "autonomy": "AUTOMATIC", "available": true, "rationale": "Altera somente o aviso pessoal quando o usuário pede explicitamente."},
     {"name": "scheduleActivity", "autonomy": "AUTOMATIC", "available": true, "rationale": "O usuário autorizou registrar automaticamente atividades pessoais no Google Agenda; sem convidados externos, exclusões ou alterações de eventos existentes."},
     {"name": "listActivities", "autonomy": "READ_ONLY", "available": true, "rationale": "Consulta ao registro unificado do usuário Telegram autorizado."},

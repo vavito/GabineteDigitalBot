@@ -277,7 +277,7 @@ public class TelegramMessageWorker {
         }
         boolean otherOutcomes=reply.toolResults()!=null && reply.toolResults().stream().anyMatch(tool ->
             !"rememberIntent".equals(tool.name()) && (!tool.success() || java.util.Set.of("registerExpense","createTask",
-                "createReminder","createBusiness","createFinancialSpreadsheet","scheduleActivity").contains(tool.name())));
+                "createReminder","createBusiness","createFinancialSpreadsheet","scheduleActivity","updateActivityNotice","rescheduleActivity").contains(tool.name())));
         if(firstApprovalDelivery!=null && !otherOutcomes) return firstApprovalDelivery;
         var delivery=deliveries.create(new DeliverySubmission("telegram:assistant:update:"+updateId,"TELEGRAM",
             Long.toString(chatId),boundedContent(reply.text()),3));

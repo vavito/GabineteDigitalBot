@@ -76,6 +76,46 @@ class CalendarActivityFlowTests {
         assertThat(h.notices.enqueueUpcomingCalendarEvents(start.plusSeconds(2700))).isEqualTo(1);
         assertThat(h.jdbc.queryForObject("select count(*) from deliveries",Integer.class)).isEqualTo(2);
     }
+    @Test void reschedulePreservesIdentityDurationAndNoticeAndCancelsOldTelegramDelivery() {
+        Instant start=Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var old=h.activities.create(UUID.randomUUID(),draft(true,start.atOffset(ZoneOffset.UTC).toString(),null,46));
+        h.notices.enqueueUpcomingCalendarEvents(start.minusSeconds(46*60));
+        Instant next=start.plusSeconds(3600);
+        var updated=h.activities.reschedule(old.id(),next.atOffset(ZoneOffset.UTC).toString(),null);
+        assertThat(updated.id()).isEqualTo(old.id());
+        assertThat(updated.calendarEventId()).isEqualTo(old.calendarEventId());
+        assertThat(updated.startsAt()).isEqualTo(next);
+        assertThat(Duration.between(updated.startsAt(),updated.endsAt())).isEqualTo(Duration.between(old.startsAt(),old.endsAt()));
+        assertThat(updated.minutesBefore()).isEqualTo(46);
+        assertThat(updated.noticeAt()).isEqualTo(next.minusSeconds(46*60));
+        assertThat(h.jdbc.queryForObject("select status from deliveries",String.class)).isEqualTo("FAILED");
+        h.activities.reschedule(old.id(),next.atOffset(ZoneOffset.UTC).toString(),null);
+        assertThat(h.calendar.actualCreates).isEqualTo(1);
+        assertThat(h.calendar.events).hasSize(1);
+        assertThat(h.notices.enqueueUpcomingCalendarEvents(updated.noticeAt())).isEqualTo(1);
+    }
+    @Test void rescheduleRejectsPastNoticeWithoutMovingTheEvent() {
+        Instant start=Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var old=h.activities.create(UUID.randomUUID(),draft(true,start.atOffset(ZoneOffset.UTC).toString(),null,60));
+        assertThatThrownBy(()->h.activities.reschedule(old.id(),Instant.now().plusSeconds(300).atOffset(ZoneOffset.UTC).toString(),null))
+            .hasMessageContaining("aviso já teria passado");
+        assertThat(h.calendar.events.get(old.calendarEventId()).startsAt()).isEqualTo(start);
+        assertThat(h.tools.definitions(0)).extracting(t->t.get("name")).doesNotContain("rescheduleActivity");
+    }
+    @Test void authorizedToolReschedulesAndConfirmsTheNewTime() {
+        Instant start=Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var old=h.activities.create(UUID.randomUUID(),draft(true,start.atOffset(ZoneOffset.UTC).toString(),null,14));
+        var parameters=new LinkedHashMap<String,Object>();
+        parameters.put("activityId",old.id().toString());parameters.put("startsAt",start.plusSeconds(3600).atOffset(ZoneOffset.UTC).toString());parameters.put("endsAt",null);
+        var args=h.mapper.writeValueAsString(parameters);
+        var call=new br.com.gabinetedigital.ai.LlmGateway.ToolCall("reschedule-test","rescheduleActivity",args);
+        assertThat(h.tools.execute(UUID.randomUUID(),call,0).success()).isFalse();
+        var result=h.tools.execute(UUID.randomUUID(),call,123);
+        assertThat(result.success()).as(result.message()).isTrue();
+        assertThat(br.com.gabinetedigital.ai.AssistantToolResultFormatter.format(List.of(result)))
+            .contains("Horário atualizado", "Avisos no Telegram e no Google Agenda");
+        assertThat(h.calendar.actualCreates).isEqualTo(1);
+    }
     @Test void undatedTaskCanBeAssignedADateWithoutDuplicatingTheRecord() {
         h.activities.importUndatedTask("task-1","Comprar tinta",null);
         var old=h.activities.list("NEEDS_DATE").getFirst();

@@ -25,7 +25,7 @@ public class LocalExpenseSummarySource implements SummarySource {
         List<SummaryItem> items = jdbc.query("""
             select e.id, e.description, e.amount, e.currency, e.category, e.payer, b.name as business_name
             from expenses e join businesses b on b.id = e.business_id
-            where e.occurred_on = ?
+            where e.deleted_at is null and e.occurred_on = ?
             order by e.id
             limit 100
             """, (rs, row) -> {

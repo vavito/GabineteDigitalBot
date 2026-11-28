@@ -28,6 +28,7 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<gabinete.build.directory>target</gabinete.build.directory>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -102,6 +103,7 @@
 	</dependencies>
 
 	<build>
+		<directory>${gabinete.build.directory}</directory>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>

@@ -2,7 +2,7 @@ package br.com.gabinetedigital.finance;
 
 /** A spreadsheet export stopped because repeating it automatically could corrupt or duplicate financial data. */
 public class SpreadsheetSyncException extends RuntimeException {
-    public enum Outcome { CONFLICT, UNKNOWN }
+    public enum Outcome { CONFLICT, APPLIED_UNVERIFIED, UNKNOWN }
 
     private final Outcome outcome;
 

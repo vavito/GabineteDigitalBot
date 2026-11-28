@@ -19,14 +19,14 @@ public class FinanceSpreadsheetSyncFinalizer {
 
     @Transactional
     public void complete(JobRecord job, long recipient, String message) {
-        deliveries.create(new DeliverySubmission("telegram:finance-sheet-sync:" + job.id(), "TELEGRAM",
+        if (recipient > 0) deliveries.create(new DeliverySubmission("telegram:finance-sheet-sync:" + job.id(), "TELEGRAM",
             Long.toString(recipient), message, 3));
         jobs.complete(job.id(), job.claimToken());
     }
 
     @Transactional
     public void fail(JobRecord job, long recipient, String message, String error) {
-        deliveries.create(new DeliverySubmission("telegram:finance-sheet-sync-failure:" + job.id(), "TELEGRAM",
+        if (recipient > 0) deliveries.create(new DeliverySubmission("telegram:finance-sheet-sync-failure:" + job.id(), "TELEGRAM",
             Long.toString(recipient), message, 3));
         jobs.failPermanently(job.id(), job.claimToken(), error);
     }

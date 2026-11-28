@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class TelegramApprovalNotificationService {
     private static final ZoneId TIME_ZONE = ZoneId.of("America/Sao_Paulo");
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter EXPIRY_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
         .withZone(TIME_ZONE);
 
@@ -46,6 +47,7 @@ public class TelegramApprovalNotificationService {
             case "createCalendarEvent" -> calendarApprovalText(action);
             case "writeFinancialSheet" -> financialSheetText(action);
             case "editFinancialSpreadsheet" -> spreadsheetEditText(action);
+            case "updateExpense", "deleteExpense" -> expenseMutationText(action);
             default -> throw new IllegalArgumentException("Operacao sem mensagem de aprovacao Telegram.");
         };
         List<Map<String, String>> buttons = List.of(
@@ -157,11 +159,32 @@ public class TelegramApprovalNotificationService {
                 default -> throw new IllegalArgumentException("Operação de planilha inválida.");
             }
             return "Solicitação de aprovação\n\n" + heading + detail + "\n\n"
+                + "Antes de aplicar, vou conferir se a aba e o conteúdo continuam como estão agora. Se houver mudança, esta proposta será cancelada para evitar sobrescrever dados.\n"
                 + "A planilha só será alterada se você tocar em Aprovar. A solicitação expira em "
                 + EXPIRY_FORMAT.format(action.expiresAt()) + " (horário de São Paulo).";
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Parâmetros da edição de planilha inválidos.");
         }
+    }
+
+    private String expenseMutationText(PendingAction action) {
+        try {
+            var mutation=mapper.readValue(action.parametersJson(),br.com.gabinetedigital.expense.ExpenseMutationService.MutationApproval.class);
+            var before=mutation.before();
+            NumberFormat currency=NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR"));
+            String title="Despesa · "+DATE.format(before.occurredOn());
+            String beforeLine=currency.format(before.amount())+" · "+safeText(before.category(),80)+" · "+safeText(before.description(),180)
+                +" · "+safeText(before.businessName(),100);
+            if("DELETE".equals(mutation.kind()))return "Solicitação de aprovação\n\nExcluir despesa:\n"+title+"\n"+beforeLine
+                +"\n\nEla sairá das consultas e métricas, mantendo o registro de auditoria. Se já estiver na planilha, a remoção também será sincronizada após a aprovação. A proposta expira em "
+                +EXPIRY_FORMAT.format(action.expiresAt())+" (horário de São Paulo).";
+            var after=mutation.after();
+            String afterLine=currency.format(after.amount())+" · "+safeText(after.category(),80)+" · "+safeText(after.description(),180)
+                +" · "+safeText(after.businessName(),100)+" · "+DATE.format(after.occurredOn());
+            return "Solicitação de aprovação\n\nAtualizar despesa:\n"+title+"\nAntes: "+beforeLine+"\nDepois: "+afterLine
+                +"\n\nA alteração será salva no app e, se a despesa já foi exportada, enviada à planilha após a aprovação. A proposta expira em "
+                +EXPIRY_FORMAT.format(action.expiresAt())+" (horário de São Paulo).";
+        } catch(RuntimeException failure){throw new IllegalStateException("Parâmetros da alteração de despesa inválidos.");}
     }
 
     private static String cellPreview(JsonNode cells) {

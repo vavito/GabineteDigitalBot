@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv venv .venv \
     && uv pip sync --require-hashes --index-url "$PROJURIS_PYPI_INDEX" /tmp/projuris-requirements.txt \
     && .venv/bin/invisible-playwright fetch
-COPY tools/projuris/session.py tools/projuris/probe.py ./
+COPY tools/projuris/session.py tools/projuris/summary_filters.py tools/projuris/probe.py ./
 
 ENV PROJURIS_HEADLESS=true PROJURIS_PROFILE_DIR=/data/firefox-profile
 ENTRYPOINT ["/app/.venv/bin/python"]

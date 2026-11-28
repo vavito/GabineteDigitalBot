@@ -19,7 +19,7 @@ RUN python3 -m venv /opt/projuris \
     && /opt/projuris/bin/playwright install --with-deps firefox \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o app -g app /app/work/projuris
-COPY --chown=app:app tools/projuris/session.py /app/tools/projuris/session.py
+COPY --chown=app:app tools/projuris/session.py tools/projuris/summary_filters.py /app/tools/projuris/
 ENV PROJURIS_PYTHON=/opt/projuris/bin/python PROJURIS_HEADLESS=true
 
 USER app

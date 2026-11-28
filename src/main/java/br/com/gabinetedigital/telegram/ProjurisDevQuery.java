@@ -10,10 +10,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
 import tools.jackson.databind.ObjectMapper;
 
 public record ProjurisDevQuery(String filter, String deadline, int page, int pageSize, String taskId, boolean summary) {
+    private static final Semaphore PROFILE_ACCESS = new Semaphore(1);
     public ProjurisDevQuery(String filter, String deadline, int page, int pageSize) {
         this(filter, deadline, page, pageSize, null, false);
     }
@@ -99,6 +101,8 @@ public record ProjurisDevQuery(String filter, String deadline, int page, int pag
         if (plannedDate) command.addAll(List.of("--date-field", "prevista"));
         if (detail) command.add("--detail");
         if (daily) command.add("--daily");
+        if (!PROFILE_ACCESS.tryAcquire())
+            return "Já existe uma consulta ao Projuris em andamento. Tente novamente em instantes.";
         Path output = null;
         Process worker = null;
         try {
@@ -252,6 +256,7 @@ public record ProjurisDevQuery(String filter, String deadline, int page, int pag
                 try { Files.deleteIfExists(output); }
                 catch (IOException ignored) { /* Temporary output stays in the ignored work directory. */ }
             }
+            PROFILE_ACCESS.release();
         }
     }
     private static String normalizeName(String name) {

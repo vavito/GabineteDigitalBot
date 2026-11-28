@@ -9,6 +9,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
+from summary_filters import extract_status, summary_tasks_on
 
 if os.getenv("PROJURIS_PYTHON"):
     from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
@@ -173,7 +174,6 @@ def read_tasks(page, task_filter, task_id=None, detail=False):
         lines = [line.strip() for line in text.splitlines()]
         task_type = next((lines[i + 1] for i, line in enumerate(lines[:-1])
                           if line == "Tipo de Tarefa"), None)
-        statuses = {"Pendente", "Em execução", "A confirmar", "Revisão", "Concluída", "Concluído"}
         responsible = row.evaluate("""row => Array.from(new Set(
             Array.from(row.querySelectorAll('img')).filter(img => img.getClientRects().length)
                 .map(img => img.getAttribute('alt') || img.getAttribute('title')
@@ -183,7 +183,7 @@ def read_tasks(page, task_filter, task_id=None, detail=False):
         )).join(', ')""")
         result.append({
             "id": identifier, **dates, "vinculo": process_number,
-            "tipo": task_type, "situacao": next((line for line in lines if line in statuses), None),
+            "tipo": task_type, "situacao": extract_status(lines),
             "cliente": customer.inner_text().removeprefix("Cliente").strip() if customer.count() else None,
             "descricao": description_text.removeprefix("Descrição").strip() if description_text else None,
             "responsaveis": responsible or None,
@@ -194,14 +194,6 @@ def read_tasks(page, task_filter, task_id=None, detail=False):
     if not control.is_checked():
         raise RuntimeError("O filtro solicitado deixou de estar selecionado.")
     return result
-
-
-def pending_tasks_on(tasks, day):
-    return [
-        task for task in tasks
-        if task["situacao"] == "Pendente"
-        and any((task[key] or "").split(" ")[0] == day for key in ("prevista", "fatal"))
-    ]
 
 
 def main(task_filter=None, deadline=None, task_id=None, detail=False, date_field="fatal", daily=False):
@@ -255,7 +247,7 @@ def main(task_filter=None, deadline=None, task_id=None, detail=False, date_field
             tasks = read_tasks(page, task_filter, task_id, detail)
             day = deadline.strftime("%d/%m/%Y") if deadline else None
             if daily:
-                matches = pending_tasks_on(tasks, day)
+                matches = summary_tasks_on(tasks, day)
             else:
                 matches = [task for task in tasks if not day or (task[date_field] or "").startswith(day)]
             print(json.dumps({

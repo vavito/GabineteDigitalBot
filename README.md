@@ -23,6 +23,15 @@
 - **Tarefas, agenda e lembretes** — acompanha pendências, compromissos e notificações agendadas.
 - **Aprovações pelo Telegram** — solicita confirmação para ações como alterar ou excluir uma despesa.
 
+## Exemplos de uso
+
+| Mensagem | O que acontece |
+| --- | --- |
+| “Gastei R$ 55 com gasolina hoje.” | Registra a despesa e agenda a sincronização com a planilha. |
+| “Crie a categoria Pets e registre R$ 80 nela com a descrição Ração.” | Cria a categoria e registra a despesa no mesmo pedido. |
+| “Quanto gastei na categoria Veículo em todo o histórico?” | Calcula o total dos lançamentos ativos da categoria no banco. |
+| “Mude a categoria da despesa de R$ 80 com ração.” | Identifica o lançamento, esclarece o destino se necessário e pede aprovação antes de aplicar. |
+
 ## Painel financeiro
 
 A aba **Resumo** reúne indicadores, gastos por categoria, evolução do período e os últimos lançamentos. Os filtros de período e categoria ajustam a visualização.
@@ -33,22 +42,49 @@ A aba **Resumo** reúne indicadores, gastos por categoria, evolução do períod
   </a>
 </p>
 
+O painel usa uma única aba. Criar categorias e sincronizar despesas atualiza os dados do **Resumo**. O usuário acompanha o total do período, o ticket médio, a evolução acumulada e o ranking das maiores despesas.
+
+## Arquitetura e fluxo de dados
+
+O backend é um monólito modular em Spring Boot. O PostgreSQL guarda as despesas, o histórico de conversas, as aprovações e a fila de trabalhos. A IA interpreta os pedidos e chama ferramentas do backend para consultar ou executar as operações.
+
+```mermaid
+flowchart LR
+    Telegram --> Webhook[Webhook]
+    Webhook --> Assistant[Assistente e ferramentas]
+    Assistant <--> OpenAI[OpenAI Responses API]
+    Assistant --> Database[(PostgreSQL)]
+    Database --> Worker[Worker de sincronização]
+    Worker --> Sheets[Google Sheets · Resumo]
+```
+
+No fluxo financeiro, o backend salva o lançamento e agenda a exportação. O worker confere o UUID e os valores na planilha e atualiza o painel após a sincronização. A integração com o Google usa OAuth, e o Flyway versiona as migrações do banco.
+
 ## Executar localmente
 
 Use Java 21 e PostgreSQL. O Docker Compose inicia o banco local e o Maven Wrapper já vem no repositório.
 
-No PowerShell, copie `.env.example` para `.env` na primeira configuração e ajuste as variáveis do ambiente. Depois execute:
+No PowerShell, prepare o arquivo de configuração na primeira execução.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Ajuste as variáveis do ambiente e inicie o banco e a aplicação.
 
 ```powershell
 docker compose up -d
 .\mvnw.cmd spring-boot:run
 ```
 
-Para rodar os testes:
+Para rodar os testes e gerar o pacote, use o Maven Wrapper.
 
 ```powershell
 .\mvnw.cmd test
+.\mvnw.cmd package
 ```
+
+O backend oferece um modo de IA simulada para desenvolvimento. Para usar a OpenAI, configure `AI_PROVIDER=openai` e as credenciais indicadas na documentação de IA. O acesso ao Google Sheets requer a configuração e a autorização OAuth descritas na integração com o Google.
 
 ## Documentação
 

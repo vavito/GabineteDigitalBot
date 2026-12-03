@@ -13,12 +13,19 @@ public record CalendarEvent(
     Instant endsAt,
     LocalDate allDayStartsOn,
     LocalDate allDayEndsOnExclusive,
-    CalendarEventMetadata metadata
+    CalendarEventMetadata metadata,
+    String description,
+    String htmlLink
 ) {
     public CalendarEvent(String id,String calendarId,String title,Instant startsAt,Instant endsAt,
                          LocalDate allDayStartsOn,LocalDate allDayEndsOnExclusive) {
         this(id,calendarId,title,startsAt,endsAt,allDayStartsOn,allDayEndsOnExclusive,null);
     }
+    public CalendarEvent(String id, String calendarId, String title, Instant startsAt, Instant endsAt,
+                         LocalDate allDayStartsOn, LocalDate allDayEndsOnExclusive, CalendarEventMetadata metadata) {
+        this(id, calendarId, title, startsAt, endsAt, allDayStartsOn, allDayEndsOnExclusive, metadata, null, null);
+    }
+
     public CalendarEvent {
         if (id == null || id.isBlank()) throw new IllegalArgumentException("ID externo do evento obrigatório.");
         if (calendarId == null || calendarId.isBlank()) throw new IllegalArgumentException("ID do calendário obrigatório.");

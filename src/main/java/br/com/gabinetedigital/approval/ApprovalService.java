@@ -3,8 +3,13 @@ package br.com.gabinetedigital.approval;
 import br.com.gabinetedigital.ai.ActionAutonomy;
 import br.com.gabinetedigital.ai.ActionPolicyCatalog;
 import br.com.gabinetedigital.expense.ExpenseRepository;
+import br.com.gabinetedigital.expense.ExpenseMutationService;
 import br.com.gabinetedigital.finance.GoogleFinanceSpreadsheetGateway;
+import br.com.gabinetedigital.finance.FinanceSpreadsheetEditOperationService;
 import br.com.gabinetedigital.integration.IntegrationStatus;
+import br.com.gabinetedigital.integration.google.GoogleAuthorizationRequiredException;
+import br.com.gabinetedigital.integration.google.GoogleOAuthNotConfiguredException;
+import br.com.gabinetedigital.integration.google.GoogleScopeRequiredException;
 import br.com.gabinetedigital.integration.calendar.CalendarGateway;
 import br.com.gabinetedigital.integration.calendar.CreateCalendarEventCommand;
 import br.com.gabinetedigital.integration.tasks.GoogleTasksGateway;
@@ -43,9 +48,11 @@ public class ApprovalService {
     private final CalendarGateway calendar;
     private final ExpenseRepository expenses;
     private final GoogleFinanceSpreadsheetGateway financeSpreadsheets;
+    private final FinanceSpreadsheetEditOperationService financeEditOperations;
     private final JobQueueService jobs;
     private final boolean spreadsheetsEnabled;
     private final Duration ttl;
+    private ExpenseMutationService expenseMutations;
 
     public ApprovalService(JdbcTemplate jdbc, ObjectMapper mapper, ActionPolicyCatalog policies,
                            GoogleTasksGateway googleTasks,
@@ -53,6 +60,20 @@ public class ApprovalService {
                            GoogleFinanceSpreadsheetGateway financeSpreadsheets,
                            @Value("${app.google.spreadsheets.enabled:false}") boolean spreadsheetsEnabled,
                            @Value("${app.approval.ttl:PT15M}") Duration ttl) {
+        this(jdbc, mapper, policies, googleTasks, calendar, expenses, jobs, financeSpreadsheets,
+            spreadsheetsEnabled, ttl, new FinanceSpreadsheetEditOperationService(jdbc, mapper));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureExpenseMutations(ExpenseMutationService service) { this.expenseMutations=service; }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ApprovalService(JdbcTemplate jdbc, ObjectMapper mapper, ActionPolicyCatalog policies,
+                           GoogleTasksGateway googleTasks, CalendarGateway calendar, ExpenseRepository expenses,
+                           JobQueueService jobs, GoogleFinanceSpreadsheetGateway financeSpreadsheets,
+                           @Value("${app.google.spreadsheets.enabled:false}") boolean spreadsheetsEnabled,
+                           @Value("${app.approval.ttl:PT15M}") Duration ttl,
+                           FinanceSpreadsheetEditOperationService financeEditOperations) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.policies = policies;
@@ -61,6 +82,7 @@ public class ApprovalService {
         this.expenses = expenses;
         this.jobs = jobs;
         this.financeSpreadsheets = financeSpreadsheets;
+        this.financeEditOperations = financeEditOperations;
         this.spreadsheetsEnabled = spreadsheetsEnabled;
         if (ttl == null || ttl.isZero() || ttl.isNegative() || ttl.compareTo(Duration.ofHours(24)) > 0)
             throw new IllegalArgumentException("A validade da aprovacao deve ser maior que zero e no maximo 24 horas.");
@@ -73,12 +95,20 @@ public class ApprovalService {
      */
     @Transactional
     public PendingAction propose(UUID id, UUID sourceRequestId, long userId, String actionName, String parametersJson) {
+        return propose(id, sourceRequestId, userId, actionName, parametersJson, null);
+    }
+
+    @Transactional
+    public PendingAction propose(UUID id, UUID sourceRequestId, long userId, String actionName, String parametersJson,
+                                 GoogleFinanceSpreadsheetGateway.SpreadsheetEditPrecondition editPrecondition) {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(sourceRequestId, "sourceRequestId");
         if (userId <= 0) throw new IllegalArgumentException("Usuario invalido.");
         var policy = policies.require(actionName);
         if (policy.autonomy() != ActionAutonomy.REQUIRES_APPROVAL || !policy.available())
             throw new IllegalArgumentException("Acao nao esta disponivel para aprovacao.");
+        if ("editFinancialSpreadsheet".equals(actionName) != (editPrecondition != null))
+            throw new IllegalArgumentException("A edição financeira exige uma pré-condição capturada antes da aprovação.");
 
         String canonicalParameters = canonicalParameters(parametersJson);
         String hash = sha256(canonicalParameters);
@@ -94,6 +124,7 @@ public class ApprovalService {
                 || !previous.parametersJson().equals(canonicalParameters))
                 throw new IllegalStateException("Identificador de aprovacao reutilizado com dados diferentes.");
             verifyHash(previous);
+            if (editPrecondition != null) financeEditOperations.register(id, editPrecondition);
             return previous;
         }
 
@@ -106,6 +137,7 @@ public class ApprovalService {
             values (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, null)
             """, id, sourceRequestId, userId, actionName, canonicalParameters, hash,
             Timestamp.from(now), Timestamp.from(expiresAt));
+        if (editPrecondition != null) financeEditOperations.register(id, editPrecondition);
         return findById(id).orElseThrow(() -> new IllegalStateException("Acao pendente nao foi persistida."));
     }
 
@@ -120,39 +152,70 @@ public class ApprovalService {
         return Optional.of(result.getFirst());
     }
 
-    /** Resolves a callback once. The approval receipt is durable; external writes use provider idempotency. */
-    @Transactional
+    /** Claims the decision in a short database update before invoking any external provider. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ApprovalResolution decide(UUID id, long userId, ApprovalDecision decision) {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(decision, "decision");
         if (userId <= 0) return new ApprovalResolution(null, ApprovalOutcome.NOT_FOUND, "Solicitação não encontrada.");
         var rows = jdbc.query("""
-            select * from pending_actions where id = ? and user_id = ? for update
+            select * from pending_actions where id = ? and user_id = ?
             """, MAPPER, id, userId);
         if (rows.isEmpty()) return new ApprovalResolution(null, ApprovalOutcome.NOT_FOUND, "Solicitação não encontrada.");
         PendingAction action = rows.getFirst();
         verifyHash(action);
         Instant now = Instant.now();
+        if (action.status() == PendingActionStatus.APPROVED && decision == ApprovalDecision.APPROVE
+            && "editFinancialSpreadsheet".equals(action.actionName()))
+            return recoverFinancialSpreadsheetEdit(action, now);
+        if (action.status() == PendingActionStatus.APPROVED && decision == ApprovalDecision.APPROVE
+            && Set.of("updateExpense","deleteExpense").contains(action.actionName()))
+            return executeExpenseMutation(action, now);
         if (action.status() != PendingActionStatus.PENDING)
             return new ApprovalResolution(action, ApprovalOutcome.ALREADY_RESOLVED, "Esta solicitação já foi resolvida.");
         if (!action.expiresAt().isAfter(now)) {
-            updateStatus(id, PendingActionStatus.EXPIRED, now);
+            if (!resolvePendingStatus(id, PendingActionStatus.EXPIRED, now))
+                return alreadyResolved(id);
             return new ApprovalResolution(withStatus(action, PendingActionStatus.EXPIRED, now),
                 ApprovalOutcome.EXPIRED, "A solicitação expirou. Envie um novo pedido se ainda quiser executá-la.");
         }
         if (decision == ApprovalDecision.CANCEL) {
-            updateStatus(id, PendingActionStatus.CANCELLED, now);
+            if (!resolvePendingStatus(id, PendingActionStatus.CANCELLED, now))
+                return alreadyResolved(id);
             return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now),
                 ApprovalOutcome.CANCELLED, "Solicitação cancelada; nada foi executado.");
         }
 
-        return switch (action.actionName()) {
-            case "completeTask" -> completeTask(action, now);
-            case "createCalendarEvent" -> createCalendarEvent(action, now);
-            case "writeFinancialSheet" -> writeFinancialSheet(action, now);
-            case "editFinancialSpreadsheet" -> editFinancialSpreadsheet(action, now);
+        int claimed = jdbc.update("""
+            update pending_actions set status = 'APPROVED', resolved_at = ?
+            where id = ? and user_id = ? and status = 'PENDING' and expires_at > ?
+            """, Timestamp.from(now), id, userId, Timestamp.from(now));
+        if (claimed != 1) return alreadyResolved(id);
+        PendingAction claimedAction = withStatus(action, PendingActionStatus.APPROVED, now);
+
+        ApprovalResolution resolution = switch (claimedAction.actionName()) {
+            case "completeTask" -> completeTask(claimedAction, now);
+            case "createCalendarEvent" -> createCalendarEvent(claimedAction, now);
+            case "writeFinancialSheet" -> writeFinancialSheet(claimedAction, now);
+            case "editFinancialSpreadsheet" -> editFinancialSpreadsheet(claimedAction, now);
+            case "updateExpense", "deleteExpense" -> executeExpenseMutation(claimedAction, now);
             default -> throw new IllegalStateException("Ainda não há executor habilitado para esta operação.");
         };
+        if (resolution.outcome() == ApprovalOutcome.BLOCKED || resolution.outcome() == ApprovalOutcome.RETRYABLE_FAILURE) {
+            restorePending(id);
+            return new ApprovalResolution(withPending(claimedAction), resolution.outcome(), resolution.message());
+        }
+        return resolution;
+    }
+
+    private ApprovalResolution executeExpenseMutation(PendingAction action,Instant now) {
+        if(expenseMutations==null)throw new IllegalStateException("O serviço de alteração de despesas está indisponível.");
+        var result=expenseMutations.applyApproved(action.id(),action.userId(),action.actionName(),action.parametersJson());
+        if("STALE".equals(result.status()))return new ApprovalResolution(
+            withStatus(action,PendingActionStatus.CANCELLED,now),ApprovalOutcome.STALE,result.message());
+        if("CONFLICT".equals(result.status()))return new ApprovalResolution(
+            withStatus(action,PendingActionStatus.EXECUTED,now),ApprovalOutcome.UNKNOWN,result.message());
+        return new ApprovalResolution(withStatus(action,PendingActionStatus.EXECUTED,now),ApprovalOutcome.EXECUTED,result.message());
     }
 
     private ApprovalResolution writeFinancialSheet(PendingAction action, Instant now) {
@@ -176,30 +239,113 @@ public class ApprovalService {
             ApprovalOutcome.EXECUTED, "Exportação aprovada e adicionada à fila; avisarei quando terminar.");
     }
 
+    private ApprovalResolution recoverFinancialSpreadsheetEdit(PendingAction action, Instant now) {
+        var operation=financeEditOperations.recover(action.id());
+        if("VERIFIED".equals(operation.status())) {
+            updateStatus(action.id(),PendingActionStatus.EXECUTED,now);
+            return new ApprovalResolution(withStatus(action,PendingActionStatus.EXECUTED,now),ApprovalOutcome.EXECUTED,
+                "A alteração já havia sido confirmada. Recuperei o resultado sem repetir a escrita.");
+        }
+        if("CONFLICT".equals(operation.status())) {
+            updateStatus(action.id(),PendingActionStatus.CANCELLED,now);
+            return new ApprovalResolution(withStatus(action,PendingActionStatus.CANCELLED,now),ApprovalOutcome.STALE,
+                "A proposta ficou desatualizada e foi cancelada. Faça um novo pedido com o estado atual.");
+        }
+        if("PENDING".equals(operation.status())) {
+            restorePending(action.id());
+            return new ApprovalResolution(withPending(action),ApprovalOutcome.BLOCKED,
+                "A escrita não chegou a iniciar. Confira a conexão e aprove novamente antes de a proposta expirar.");
+        }
+        if("APPLYING".equals(operation.status()))
+            return new ApprovalResolution(action,ApprovalOutcome.RETRYABLE_FAILURE,
+                "A alteração ainda está em processamento. Não iniciei outra execução.");
+        return new ApprovalResolution(action,ApprovalOutcome.UNKNOWN,
+            "A execução anterior ficou inconclusiva. Não repeti a escrita; confira a planilha antes de fazer um novo pedido.");
+    }
+
     private ApprovalResolution editFinancialSpreadsheet(PendingAction action, Instant now) {
         if (!spreadsheetsEnabled)
             return new ApprovalResolution(action, ApprovalOutcome.BLOCKED,
                 "A integração de planilhas está desligada; nada foi alterado.");
+        JsonNode parameters;
+        GoogleFinanceSpreadsheetGateway.SpreadsheetEdit edit;
         try {
-            JsonNode parameters = mapper.readTree(action.parametersJson());
+            parameters = mapper.readTree(action.parametersJson());
             Set<String> names = new HashSet<>();
             if (parameters != null && parameters.isObject()) parameters.propertyNames().forEach(names::add);
             if (parameters == null || !parameters.isObject()
                 || !names.equals(Set.of("operation", "tab", "title", "range", "headers", "cells", "format")))
                 throw new IllegalArgumentException("Parâmetros inválidos.");
-            GoogleFinanceSpreadsheetGateway.SpreadsheetEdit edit = mapper.treeToValue(parameters,
+            edit = mapper.treeToValue(parameters,
                 GoogleFinanceSpreadsheetGateway.SpreadsheetEdit.class);
-            String result = financeSpreadsheets.executeSpreadsheetEdit(edit);
+        } catch (Exception failure) {
+            updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now),
+                ApprovalOutcome.STALE, "A proposta está incompleta e foi cancelada sem alterar a planilha. Envie o pedido novamente.");
+        }
+
+        FinanceSpreadsheetEditOperationService.EditOperation operation;
+        try {
+            operation = financeEditOperations.begin(action.id());
+        } catch (RuntimeException failure) {
+            updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now), ApprovalOutcome.STALE,
+                "Esta proposta não tem a conferência de estado exigida. Cancelei sem alterar a planilha; envie o pedido novamente.");
+        }
+        if ("VERIFIED".equals(operation.status())) {
+            updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now), ApprovalOutcome.EXECUTED,
+                "A alteração desta proposta já havia sido confirmada; não repeti a escrita.");
+        }
+        if ("UNKNOWN".equals(operation.status())) {
+            updateStatus(action.id(), PendingActionStatus.APPROVED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.APPROVED, now), ApprovalOutcome.UNKNOWN,
+                "A execução anterior ficou inconclusiva. Não repeti a alteração; confira a planilha antes de fazer um novo pedido.");
+        }
+        if ("CONFLICT".equals(operation.status())) {
+            updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now), ApprovalOutcome.STALE,
+                "A proposta ficou desatualizada e foi cancelada. Confira o estado atual e faça um novo pedido.");
+        }
+        if ("APPLYING".equals(operation.status()) && !operation.claimed())
+            return new ApprovalResolution(action, ApprovalOutcome.RETRYABLE_FAILURE,
+                "Esta alteração ainda está em processamento. Aguarde alguns minutos antes de conferir o resultado.");
+        if (!"APPLYING".equals(operation.status())) {
+            updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now), ApprovalOutcome.STALE,
+                "O estado da aprovação não permite executar esta alteração; envie o pedido novamente.");
+        }
+
+        GoogleFinanceSpreadsheetGateway.SpreadsheetEditPrecondition precondition;
+        try {
+            precondition = mapper.readValue(operation.preconditionJson(),
+                GoogleFinanceSpreadsheetGateway.SpreadsheetEditPrecondition.class);
+        } catch (Exception invalidPrecondition) {
+            financeEditOperations.finish(action.id(), "CONFLICT", "Pré-condição inválida.");
+            updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now), ApprovalOutcome.STALE,
+                "A conferência salva para esta proposta está inválida. Cancelei sem alterar a planilha.");
+        }
+        try {
+            String result = financeSpreadsheets.executeSpreadsheetEdit(edit, precondition);
+            financeEditOperations.finish(action.id(), "VERIFIED", null);
             updateStatus(action.id(), PendingActionStatus.EXECUTED, now);
             return new ApprovalResolution(withStatus(action, PendingActionStatus.EXECUTED, now),
                 ApprovalOutcome.EXECUTED, "✅ Alteração feita na planilha.\n" + result);
         } catch (IllegalArgumentException failure) {
+            financeEditOperations.finish(action.id(), "CONFLICT", failure.getClass().getSimpleName());
             updateStatus(action.id(), PendingActionStatus.CANCELLED, now);
             return new ApprovalResolution(withStatus(action, PendingActionStatus.CANCELLED, now),
-                ApprovalOutcome.STALE, "Não consegui aplicar essa alteração; nada foi alterado. Revise a aba, o intervalo ou os dados e envie um novo pedido.");
+                ApprovalOutcome.STALE, "A planilha mudou depois da proposta. Não apliquei a alteração; confira o estado atual e envie um novo pedido.");
+        } catch (GoogleAuthorizationRequiredException | GoogleOAuthNotConfiguredException | GoogleScopeRequiredException failure) {
+            financeEditOperations.finish(action.id(), "PENDING", failure.getClass().getSimpleName());
+            return new ApprovalResolution(action, ApprovalOutcome.BLOCKED,
+                "A autorização Google está indisponível. Não alterei a planilha; reconecte a conta e aprove novamente antes de a proposta expirar.");
         } catch (RuntimeException failure) {
-            return new ApprovalResolution(action, ApprovalOutcome.RETRYABLE_FAILURE,
-                "Não consegui concluir a alteração na planilha. Confira a conexão Google e tente aprovar novamente.");
+            financeEditOperations.finish(action.id(), "UNKNOWN", failure.getClass().getSimpleName());
+            updateStatus(action.id(), PendingActionStatus.APPROVED, now);
+            return new ApprovalResolution(withStatus(action, PendingActionStatus.APPROVED, now), ApprovalOutcome.UNKNOWN,
+                "Não consegui confirmar o resultado da alteração. Não vou repeti-la automaticamente; confira a planilha antes de fazer um novo pedido.");
         }
     }
 
@@ -354,14 +500,40 @@ public class ApprovalService {
     private void updateStatus(UUID id, PendingActionStatus status, Instant resolvedAt) {
         int changed = jdbc.update("""
             update pending_actions set status = ?, resolved_at = ?
-            where id = ? and status = 'PENDING'
+            where id = ? and status in ('PENDING', 'APPROVED')
             """, status.name(), Timestamp.from(resolvedAt), id);
         if (changed != 1) throw new IllegalStateException("A proposta já foi resolvida.");
+    }
+
+    private boolean resolvePendingStatus(UUID id, PendingActionStatus status, Instant resolvedAt) {
+        return jdbc.update("""
+            update pending_actions set status = ?, resolved_at = ?
+            where id = ? and status = 'PENDING'
+            """, status.name(), Timestamp.from(resolvedAt), id) == 1;
+    }
+
+    private boolean restorePending(UUID id) {
+        return jdbc.update("""
+            update pending_actions set status = 'PENDING', resolved_at = null
+            where id = ? and status = 'APPROVED'
+            """, id) == 1;
+    }
+
+    private ApprovalResolution alreadyResolved(UUID id) {
+        PendingAction latest = findById(id).orElse(null);
+        if (latest != null) verifyHash(latest);
+        return new ApprovalResolution(latest, ApprovalOutcome.ALREADY_RESOLVED, "Esta solicitação já foi resolvida.");
     }
 
     private static PendingAction withStatus(PendingAction action, PendingActionStatus status, Instant resolvedAt) {
         return new PendingAction(action.id(), action.sourceRequestId(), action.userId(), action.actionName(),
             action.parametersJson(), action.parametersSha256(), status, action.createdAt(), action.expiresAt(), resolvedAt);
+    }
+
+    private static PendingAction withPending(PendingAction action) {
+        return new PendingAction(action.id(), action.sourceRequestId(), action.userId(), action.actionName(),
+            action.parametersJson(), action.parametersSha256(), PendingActionStatus.PENDING,
+            action.createdAt(), action.expiresAt(), null);
     }
 
     private String canonicalParameters(String json) {
@@ -428,6 +600,6 @@ public class ApprovalService {
     private record CalendarEventParameters(String title, String description, String startsAt,
                                            String endsAt, String allDayDate, String timeZone, Integer reminderMinutesBefore) {}
     public enum ApprovalOutcome { EXECUTED, CANCELLED, EXPIRED, STALE, ALREADY_RESOLVED, NOT_FOUND,
-        BLOCKED, RETRYABLE_FAILURE }
+        BLOCKED, RETRYABLE_FAILURE, UNKNOWN }
     public record ApprovalResolution(PendingAction action, ApprovalOutcome outcome, String message) {}
 }

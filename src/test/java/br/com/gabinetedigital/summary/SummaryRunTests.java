@@ -45,6 +45,22 @@ class SummaryRunTests {
         assertThat(jdbc.queryForObject("select count(*) from background_jobs", Integer.class)).isEqualTo(1);
     }
 
+    @Test void reschedulesUntouchedSixOClockJobsWithoutChangingRetries() {
+        var date = LocalDate.now(SummaryRunService.TIME_ZONE).plusDays(1);
+        var run = runs.scheduleDate(date);
+        var oldTime = Timestamp.from(date.atTime(6, 0).atZone(SummaryRunService.TIME_ZONE).toInstant());
+        var expectedTime = Timestamp.from(date.atTime(7, 0).atZone(SummaryRunService.TIME_ZONE).toInstant());
+        jdbc.update("update background_jobs set available_at = ? where id = ?", oldTime, run.jobId());
+        runs.scheduleDate(date);
+        assertThat(jdbc.queryForObject("select available_at from background_jobs where id = ?",
+            Timestamp.class, run.jobId())).isEqualTo(expectedTime);
+
+        jdbc.update("update background_jobs set available_at = ?, attempt_count = 1 where id = ?", oldTime, run.jobId());
+        runs.scheduleDate(date);
+        assertThat(jdbc.queryForObject("select available_at from background_jobs where id = ?",
+            Timestamp.class, run.jobId())).isEqualTo(oldTime);
+    }
+
     @Test void convertsUtcMidnightUsingTheConfiguredLocalDate() {
         var beforeLocalMidnight = runs.scheduleCurrentDate(Instant.parse("2026-10-24T02:59:59Z"));
         var afterLocalMidnight = runs.scheduleCurrentDate(Instant.parse("2026-10-24T03:00:00Z"));

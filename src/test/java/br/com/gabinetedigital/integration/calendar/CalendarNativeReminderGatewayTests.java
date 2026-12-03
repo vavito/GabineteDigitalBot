@@ -58,6 +58,40 @@ class CalendarNativeReminderGatewayTests {
         server.expect(requestTo(URL+"/"+ID)).andRespond(withSuccess(response(false,false),MediaType.APPLICATION_JSON));
         assertThat(gateway.createEvent(command(true,false)).status()).isEqualTo(IntegrationStatus.ERROR);server.verify();
     }
+    @Test void reschedulePatchesOnlyTimesAndUsesVersionCheck() {
+        var original=response(true,false).replace("{\"id\"", "{\"etag\":\"version1\",\"id\"");
+        var updated=original.replace("15:00:00Z","16:00:00Z").replace("15:30:00Z","16:30:00Z");
+        server.expect(requestTo(URL+"/"+ID)).andRespond(withSuccess(original,MediaType.APPLICATION_JSON));
+        server.expect(requestTo(URL+"/"+ID+"?sendUpdates=none")).andExpect(method(HttpMethod.PATCH))
+            .andExpect(header("If-Match","version1")).andExpect(req->{
+                var body=mapper.readTree(((MockClientHttpRequest)req).getBodyAsString());
+                assertThat(body.size()).isEqualTo(2);
+                assertThat(body.path("start").path("dateTime").asString()).isEqualTo("2027-01-15T16:00:00Z");
+                assertThat(body.path("reminders").isMissingNode()).isTrue();
+            }).andRespond(withSuccess(updated,MediaType.APPLICATION_JSON));
+        assertThat(gateway.rescheduleEvent("primary",ID,ZoneId.of("America/Sao_Paulo"),
+            Instant.parse("2027-01-15T16:00:00Z"),Instant.parse("2027-01-15T16:30:00Z")).status())
+            .isEqualTo(IntegrationStatus.AVAILABLE);
+        server.verify();
+    }
+    @Test void rescheduleRejectsGuestsWithoutPatching() {
+        var original=response(true,false).replace("{\"id\"", "{\"etag\":\"version1\",\"attendees\":[{\"email\":\"guest@example.com\"}],\"id\"");
+        server.expect(requestTo(URL+"/"+ID)).andRespond(withSuccess(original,MediaType.APPLICATION_JSON));
+        assertThat(gateway.rescheduleEvent("primary",ID,ZoneId.of("America/Sao_Paulo"),
+            Instant.parse("2027-01-15T16:00:00Z"),Instant.parse("2027-01-15T16:30:00Z")).status())
+            .isEqualTo(IntegrationStatus.ERROR);
+        server.verify();
+    }
+    @Test void rescheduleReportsConflictInsteadOfClaimingSuccess() {
+        var original=response(true,false).replace("{\"id\"", "{\"etag\":\"version1\",\"id\"");
+        server.expect(requestTo(URL+"/"+ID)).andRespond(withSuccess(original,MediaType.APPLICATION_JSON));
+        server.expect(requestTo(URL+"/"+ID+"?sendUpdates=none")).andRespond(withStatus(HttpStatus.PRECONDITION_FAILED));
+        var result=gateway.rescheduleEvent("primary",ID,ZoneId.of("America/Sao_Paulo"),
+            Instant.parse("2027-01-15T16:00:00Z"),Instant.parse("2027-01-15T16:30:00Z"));
+        assertThat(result.status()).isEqualTo(IntegrationStatus.ERROR);
+        assertThat(result.message()).contains("alterado enquanto");
+        server.verify();
+    }
     @Test void removedEventIsDistinguishedFromTemporaryFailure() {
         server.expect(requestTo(URL+"/"+ID)).andRespond(withStatus(HttpStatus.GONE));
         var result=gateway.getEvent("primary",ID,ZoneId.of("America/Sao_Paulo"));

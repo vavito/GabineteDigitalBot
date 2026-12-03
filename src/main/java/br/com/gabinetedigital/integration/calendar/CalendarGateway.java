@@ -5,6 +5,10 @@ import java.util.List;
 
 /** Calendar queries, private activity creation and controlled native-alert configuration. */
 public interface CalendarGateway {
+    default IntegrationResult<CalendarEvent> rescheduleEvent(String calendarId, String eventId, java.time.ZoneId zone,
+            java.time.Instant startsAt, java.time.Instant endsAt) {
+        return IntegrationResult.error("Alteração de horário da Agenda indisponível.");
+    }
     IntegrationResult<List<CalendarEvent>> listEvents(CalendarQuery query);
 
     default IntegrationResult<java.util.Optional<CalendarEvent>> getEvent(String calendarId,String eventId,java.time.ZoneId zone) {

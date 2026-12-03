@@ -42,7 +42,7 @@ public class DailySummaryWorker {
 
         try {
             runs.markProcessing(job.id());
-            SummarySnapshot snapshot = sources.collect(new SummaryRequest(date, SummaryRunService.TIME_ZONE));
+            SummarySnapshot snapshot = sources.collectDaily(new SummaryRequest(date, SummaryRunService.TIME_ZONE));
             String serialized = objectMapper.writeValueAsString(snapshot);
             return Optional.of(runs.complete(job.id(), job.claimToken(), serialized));
         } catch (Exception failure) {

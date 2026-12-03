@@ -203,7 +203,18 @@ public class TelegramWebhookService {
             return new TelegramIngressResult(TelegramIngressStatus.IGNORED_UNAUTHORIZED, updateId, null);
         if (callbackIdNode == null || !callbackIdNode.isTextual() || callbackIdNode.asString().isBlank()
             || callbackIdNode.asString().length() > 200 || dataNode == null || !dataNode.isTextual()
-            || TelegramApprovalCallbackData.parse(dataNode.asString()).isEmpty())
+            )
+            return new TelegramIngressResult(TelegramIngressStatus.IGNORED_UNSUPPORTED, updateId, null);
+
+        var description = ProjurisDevQuery.DESCRIPTION_CALLBACK.matcher(dataNode.asString());
+        if (description.matches()) {
+            var request = new TelegramIncomingMessage(updateId, userId, chatId, messageId,
+                "/projuris descricao " + description.group(1));
+            String payload = serialize(request);
+            var job = enqueueOnce(updateId, userId, chatId, messageId, payload, payload, JOB_TYPE);
+            return new TelegramIngressResult(job.status(), updateId, job.jobId());
+        }
+        if (TelegramApprovalCallbackData.parse(dataNode.asString()).isEmpty())
             return new TelegramIngressResult(TelegramIngressStatus.IGNORED_UNSUPPORTED, updateId, null);
 
         var incoming = new TelegramApprovalCallback(updateId, userId, chatId, messageId,

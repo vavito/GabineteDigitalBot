@@ -1,0 +1,19 @@
+name: gabinete-digital-development
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: gabinete_digital_dev
+      POSTGRES_USER: gabinete_dev
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD em .env.development}
+    ports:
+      - "127.0.0.1:15433:5432"
+    volumes:
+      - development_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gabinete_dev -d gabinete_digital_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  development_postgres_data:

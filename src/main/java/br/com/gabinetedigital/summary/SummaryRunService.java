@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SummaryRunService {
     public static final String JOB_TYPE = "SUMMARY.DAILY";
     public static final ZoneId TIME_ZONE = ZoneId.of("America/Sao_Paulo");
+    public static final LocalTime SEND_TIME = LocalTime.of(7, 0);
     private static final int MAX_SNAPSHOT_LENGTH = 1_000_000;
     private static final int MAX_ERROR_LENGTH = 2_000;
     private static final RowMapper<SummaryRunRecord> MAPPER = SummaryRunService::mapRun;
@@ -56,10 +57,18 @@ public class SummaryRunService {
         if (guard.isEmpty()) throw new IllegalStateException("Protecao de agendamento diario nao inicializada.");
 
         Optional<SummaryRunRecord> existing = find(date);
-        if (existing.isPresent()) return existing.get();
+        if (existing.isPresent()) {
+            // Reschedule untouched jobs queued by the previous 06:00 schedule.
+            jdbc.update("""
+                update background_jobs set available_at = ?
+                where id = ? and status = 'QUEUED' and attempt_count = 0 and available_at = ?
+                """, Timestamp.from(date.atTime(SEND_TIME).atZone(TIME_ZONE).toInstant()),
+                existing.get().jobId(), Timestamp.from(date.atTime(6, 0).atZone(TIME_ZONE).toInstant()));
+            return existing.get();
+        }
 
         Instant now = Instant.now();
-        Instant scheduledAt = date.atTime(LocalTime.of(7, 0)).atZone(TIME_ZONE).toInstant();
+        Instant scheduledAt = date.atTime(SEND_TIME).atZone(TIME_ZONE).toInstant();
         var job = jobs.enqueue(new JobSubmission(JOB_TYPE, date.toString(), scheduledAt, 3));
         UUID id = UUID.randomUUID();
         jdbc.update("""

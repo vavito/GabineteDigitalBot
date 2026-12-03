@@ -71,6 +71,7 @@ app:
       state-ttl-seconds: ${GOOGLE_OAUTH_STATE_TTL_SECONDS:600}
     spreadsheets:
       enabled: ${GOOGLE_SHEETS_ENABLED:false}
+      single-summary: ${GOOGLE_SHEETS_SINGLE_SUMMARY:false}
       worker-delay-ms: ${GOOGLE_SHEETS_WORKER_DELAY_MS:5000}
     tasks:
       enabled: ${GOOGLE_TASKS_ENABLED:false}
@@ -82,6 +83,7 @@ app:
   summary:
     enabled: ${SUMMARY_ENABLED:true}
     worker-delay-ms: ${SUMMARY_WORKER_DELAY_MS:5000}
+    google-tasks-enabled: ${SUMMARY_GOOGLE_TASKS_ENABLED:false}
   telegram:
     attachment-worker-delay-ms: ${TELEGRAM_ATTACHMENT_WORKER_DELAY_MS:5000}
     notifications-enabled: ${TELEGRAM_NOTIFICATIONS_ENABLED:false}

@@ -76,6 +76,46 @@ class CalendarActivityFlowTests {
         assertThat(h.notices.enqueueUpcomingCalendarEvents(start.plusSeconds(2700))).isEqualTo(1);
         assertThat(h.jdbc.queryForObject("select count(*) from deliveries",Integer.class)).isEqualTo(2);
     }
+    @Test void reschedulePreservesIdentityDurationAndNoticeAndCancelsOldTelegramDelivery() {
+        Instant start=Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var old=h.activities.create(UUID.randomUUID(),draft(true,start.atOffset(ZoneOffset.UTC).toString(),null,46));
+        h.notices.enqueueUpcomingCalendarEvents(start.minusSeconds(46*60));
+        Instant next=start.plusSeconds(3600);
+        var updated=h.activities.reschedule(old.id(),next.atOffset(ZoneOffset.UTC).toString(),null);
+        assertThat(updated.id()).isEqualTo(old.id());
+        assertThat(updated.calendarEventId()).isEqualTo(old.calendarEventId());
+        assertThat(updated.startsAt()).isEqualTo(next);
+        assertThat(Duration.between(updated.startsAt(),updated.endsAt())).isEqualTo(Duration.between(old.startsAt(),old.endsAt()));
+        assertThat(updated.minutesBefore()).isEqualTo(46);
+        assertThat(updated.noticeAt()).isEqualTo(next.minusSeconds(46*60));
+        assertThat(h.jdbc.queryForObject("select status from deliveries",String.class)).isEqualTo("FAILED");
+        h.activities.reschedule(old.id(),next.atOffset(ZoneOffset.UTC).toString(),null);
+        assertThat(h.calendar.actualCreates).isEqualTo(1);
+        assertThat(h.calendar.events).hasSize(1);
+        assertThat(h.notices.enqueueUpcomingCalendarEvents(updated.noticeAt())).isEqualTo(1);
+    }
+    @Test void rescheduleRejectsPastNoticeWithoutMovingTheEvent() {
+        Instant start=Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var old=h.activities.create(UUID.randomUUID(),draft(true,start.atOffset(ZoneOffset.UTC).toString(),null,60));
+        assertThatThrownBy(()->h.activities.reschedule(old.id(),Instant.now().plusSeconds(300).atOffset(ZoneOffset.UTC).toString(),null))
+            .hasMessageContaining("aviso já teria passado");
+        assertThat(h.calendar.events.get(old.calendarEventId()).startsAt()).isEqualTo(start);
+        assertThat(h.tools.definitions(0)).extracting(t->t.get("name")).doesNotContain("rescheduleActivity");
+    }
+    @Test void authorizedToolReschedulesAndConfirmsTheNewTime() {
+        Instant start=Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var old=h.activities.create(UUID.randomUUID(),draft(true,start.atOffset(ZoneOffset.UTC).toString(),null,14));
+        var parameters=new LinkedHashMap<String,Object>();
+        parameters.put("activityId",old.id().toString());parameters.put("startsAt",start.plusSeconds(3600).atOffset(ZoneOffset.UTC).toString());parameters.put("endsAt",null);
+        var args=h.mapper.writeValueAsString(parameters);
+        var call=new br.com.gabinetedigital.ai.LlmGateway.ToolCall("reschedule-test","rescheduleActivity",args);
+        assertThat(h.tools.execute(UUID.randomUUID(),call,0).success()).isFalse();
+        var result=h.tools.execute(UUID.randomUUID(),call,123);
+        assertThat(result.success()).as(result.message()).isTrue();
+        assertThat(br.com.gabinetedigital.ai.AssistantToolResultFormatter.format(List.of(result)))
+            .contains("Horário atualizado", "Avisos no Telegram e no Google Agenda");
+        assertThat(h.calendar.actualCreates).isEqualTo(1);
+    }
     @Test void undatedTaskCanBeAssignedADateWithoutDuplicatingTheRecord() {
         h.activities.importUndatedTask("task-1","Comprar tinta",null);
         var old=h.activities.list("NEEDS_DATE").getFirst();
@@ -86,13 +126,12 @@ class CalendarActivityFlowTests {
     @Test void legacyImportsAreIdempotentAndPreserveNotificationChoices() {
         Instant due=Instant.now().plusSeconds(3600);
         var old=h.reminders.create(new CreateReminder(UUID.randomUUID(),"Lembrete antigo",due.atZone(ZoneId.of("America/Sao_Paulo")).toLocalDateTime(),null));
-        when(h.tasks.listTasks(any(),anyInt())).thenReturn(IntegrationResult.available(List.of(
-            new GoogleTaskRecord("dated","Tinta",null,TaskStatus.PENDING,h.tomorrow()),new GoogleTaskRecord("undated","Conferir recibos",null,TaskStatus.PENDING,null)),"ok",false));
-        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.tasks,h.jdbc,h.mapper);
+        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.jdbc,h.mapper);
         migration.migrate();migration.migrate();
-        assertThat(h.activities.list(null)).hasSize(3);assertThat(h.activities.list("NEEDS_DATE")).hasSize(1);
+        assertThat(h.activities.list(null)).hasSize(1);
         assertThat(h.reminders.find(old.id()).orElseThrow().status()).isEqualTo(ReminderStatus.CANCELLED);
-        assertThat(h.calendar.actualCreates).isEqualTo(2);
+        assertThat(h.calendar.actualCreates).isEqualTo(1);
+        verifyNoInteractions(h.tasks);
     }
     @Test void unifiedToolsHideOldPathsAndRequireAuthorizedIdentity() {
         assertThat(h.tools.definitions(123)).extracting(t->t.get("name")).contains("scheduleActivity","listActivities")
@@ -109,7 +148,7 @@ class CalendarActivityFlowTests {
         h.jdbc.update("insert into pending_actions(id,action_name,status,created_at,parameters_json) values (?,'createCalendarEvent','EXECUTED',?,?)",
             action,java.sql.Timestamp.from(Instant.now()),h.mapper.writeValueAsString(parameters));
         h.calendar.events.put(eventId,new CalendarEvent(eventId,"primary","Consulta",start,start.plusSeconds(1800),null,null));
-        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.tasks,h.jdbc,h.mapper);
+        var migration=new LegacyActivityMigration(h.activities,h.reminders,h.calendar,h.jdbc,h.mapper);
         migration.migrate();migration.migrate();
         assertThat(h.activities.list(null)).hasSize(1);assertThat(h.activities.list(null).getFirst().calendarEventId()).isEqualTo(eventId);
         assertThat(h.calendar.actualCreates).isZero();assertThat(h.calendar.events).hasSize(1);

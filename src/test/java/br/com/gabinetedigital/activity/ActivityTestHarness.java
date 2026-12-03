@@ -103,6 +103,11 @@ final class ActivityTestHarness implements AutoCloseable {
             var updated=new CalendarEvent(old.id(),old.calendarId(),old.title(),old.startsAt(),old.endsAt(),old.allDayStartsOn(),old.allDayEndsOnExclusive(),metadata(options));
             events.put(id,updated);return IntegrationResult.available(updated,"ok",false);
         }
+        public IntegrationResult<CalendarEvent> rescheduleEvent(String cal,String id,ZoneId zone,Instant start,Instant end) {
+            var old=events.get(id);if(old==null)return IntegrationResult.error("Ausente");
+            var updated=new CalendarEvent(id,cal,old.title(),start,end,null,null,old.metadata());
+            events.put(id,updated);return IntegrationResult.available(updated,"ok",false);
+        }
         static CalendarEventMetadata metadata(CalendarEventOptions o){return o==null?null:new CalendarEventMetadata(false,o.notifyEnabled()?List.of(o.minutesBefore()):List.of(),o.activityId());}
     }
 }

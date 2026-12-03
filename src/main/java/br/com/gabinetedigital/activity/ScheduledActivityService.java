@@ -108,6 +108,47 @@ public class ScheduledActivityService {
         return applyRemote(id,result.value());
     }
 
+    public ScheduledActivity reschedule(UUID id, String startsAt, String endsAt) {
+        // Reconcile changes made directly in Calendar before preserving duration and notice settings.
+        var refreshed = refresh(id);
+        if (!refreshed.status().equals("ACTIVE") || refreshed.lastError() != null)
+            throw new IllegalArgumentException("Não consegui conferir a atividade na Agenda. Tente novamente.");
+        return tx.execute(transaction -> {
+            var activity = required(id, true);
+            if (!activity.status().equals("ACTIVE") || activity.startsAt() == null)
+                throw new IllegalArgumentException("Escolha uma atividade ativa com horário definido.");
+            Instant start = OffsetDateTime.parse(startsAt).toInstant();
+            Instant end = endsAt == null ? start.plus(Duration.between(activity.startsAt(), activity.endsAt()))
+                : OffsetDateTime.parse(endsAt).toInstant();
+            if (!start.isAfter(Instant.now()) || !end.isAfter(start))
+                throw new IllegalArgumentException("O novo início deve estar no futuro e o fim deve ser depois do início.");
+            if (activity.notifyEnabled() && !start.minusSeconds(activity.minutesBefore() * 60L).isAfter(Instant.now()))
+                throw new IllegalArgumentException("Mantendo a antecedência atual, o aviso já teria passado. Ajuste o aviso antes de mudar o horário.");
+            var result = calendar.rescheduleEvent(activity.calendarId(), activity.calendarEventId(),
+                ZoneId.of(activity.timeZone()), start, end);
+            if (result.status() != IntegrationStatus.AVAILABLE) throw new IllegalArgumentException(result.message());
+            return applyRemote(id, result.value());
+        });
+    }
+
+    public ScheduledActivity updateNotice(UUID id, int minutesBefore) {
+        if (minutesBefore < 0 || minutesBefore > 10080)
+            throw new IllegalArgumentException("A antecedência deve estar entre 0 e 10080 minutos.");
+        return tx.execute(transaction -> {
+            var activity = required(id, true);
+            if (!activity.status().equals("ACTIVE") || activity.startsAt() == null)
+                throw new IllegalArgumentException("Escolha uma atividade ativa com horário definido.");
+            if (!activity.startsAt().minusSeconds(minutesBefore * 60L).isAfter(Instant.now()))
+                throw new IllegalArgumentException("O novo horário do aviso já passou.");
+            var options = new CalendarEventOptions(true, minutesBefore, !activity.kind().equals("EVENT"), id.toString());
+            var result = calendar.configureEvent(activity.calendarId(), activity.calendarEventId(),
+                ZoneId.of(activity.timeZone()), options);
+            if (result.status() != IntegrationStatus.AVAILABLE)
+                throw new IllegalArgumentException(result.message());
+            return applyRemote(id, result.value());
+        });
+    }
+
     private ScheduledActivity failedSync(UUID id,String message) {
         return tx.execute(t->{
             var activity=required(id,true);
@@ -123,12 +164,17 @@ public class ScheduledActivityService {
         var activity=required(id,false);
         if(activity.status().equals("PENDING")) return synchronize(id);
         if(!activity.status().equals("ACTIVE")) return activity;
-        var result=calendar.getEvent(activity.calendarId(),activity.calendarEventId(),ZoneId.of(activity.timeZone()));
-        if(result.status()!=IntegrationStatus.AVAILABLE) {
-            jdbc.update("update scheduled_activities set last_error=?,next_sync_at=? where id=?",bounded(result.message(),500),stamp(Instant.now().plusSeconds(60)),id);
-            return required(id,false);
-        }
-        return result.value().isEmpty() ? cancelMirror(id) : applyRemote(id,result.value().get());
+        return tx.execute(transaction -> {
+            var current = required(id, true);
+            if (!current.status().equals("ACTIVE")) return current;
+            var result = calendar.getEvent(current.calendarId(), current.calendarEventId(), ZoneId.of(current.timeZone()));
+            if (result.status() != IntegrationStatus.AVAILABLE) {
+                jdbc.update("update scheduled_activities set last_error=?,next_sync_at=? where id=?",
+                    bounded(result.message(), 500), stamp(Instant.now().plusSeconds(60)), id);
+                return required(id, false);
+            }
+            return result.value().isEmpty() ? cancelMirror(id) : applyRemote(id, result.value().get());
+        });
     }
 
     private ScheduledActivity cancelMirror(UUID id) {
@@ -212,7 +258,7 @@ public class ScheduledActivityService {
         Integer advance=null;
         if(input.notifyEnabled()) {
             advance=input.reminderMinutesBefore()==null ? (input.kind().equals("EVENT")?30:0) : input.reminderMinutesBefore();
-            if(advance<0 || advance>10080) throw new IllegalArgumentException("Antecedência inválida.");
+            if(advance<0 || advance>10080) throw new IllegalArgumentException("Este bot aceita avisos de 0 a 10080 minutos (7 dias) antes da atividade. Escolha uma antecedência dentro desse intervalo.");
             if(input.reminderMinutesBefore()==null && !start.minusMinutes(advance).toInstant().isAfter(Instant.now())) advance=0;
             if(!start.minusMinutes(advance).toInstant().isAfter(Instant.now())) throw new IllegalArgumentException("O horário do aviso já passou. Escolha outro horário ou só registre sem aviso.");
         }

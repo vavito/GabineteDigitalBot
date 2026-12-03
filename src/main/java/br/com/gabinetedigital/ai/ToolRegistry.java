@@ -4,6 +4,8 @@ import br.com.gabinetedigital.approval.ApprovalService;
 import br.com.gabinetedigital.business.*;
 import br.com.gabinetedigital.expense.*;
 import br.com.gabinetedigital.finance.ExpenseMetricsService;
+import br.com.gabinetedigital.finance.ExpenseQueryFilter;
+import br.com.gabinetedigital.finance.ExpenseSearchService;
 import br.com.gabinetedigital.finance.GoogleFinanceSpreadsheetGateway;
 import br.com.gabinetedigital.integration.IntegrationResult;
 import br.com.gabinetedigital.integration.calendar.CalendarGateway;
@@ -33,10 +35,25 @@ import tools.jackson.databind.*;
 
 @Component
 public class ToolRegistry {
+    private static final ZoneId FINANCE_TIME_ZONE = ZoneId.of("America/Sao_Paulo");
     private static final Set<String> SPREADSHEET_TOOLS = Set.of("createFinancialSpreadsheet", "writeFinancialSheet",
         "readFinancialSpreadsheet", "editFinancialSpreadsheet");
     public record Result(String name, boolean success, String message, Object data) {}
-    record BusinessQuery(UUID businessId) {}
+    public record CategoryProblem(String reason) {}
+    public record CategoryConfirmation(String question) {}
+    record CreateCategoryQuery(@NotBlank @Size(max=80) String name) {}
+    private ExpenseCategoryConfirmationService categoryConfirmations;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureCategoryConfirmations(ExpenseCategoryConfirmationService confirmations) {
+        this.categoryConfirmations = confirmations;
+    }
+    record ExpenseSearchQuery(@Size(max=10) String fromDate, @Size(max=10) String throughDate,
+                              @Size(max=36) String businessId, @Size(max=80) String category,
+                              @Size(max=100) String description,
+                              @Pattern(regexp="SYNCED|NOT_SYNCED") String syncStatus,
+                              @Size(max=36) String expenseId, @Size(max=512) String cursor,
+                              @Min(1) @Max(50) Integer limit) {}
     record CreateBusinessQuery(@NotBlank @Size(max=120) String name, @NotNull FinancialContext financialContext) {}
     record TaskQuery(@NotNull TaskStatus status) {}
     record CreateReminderQuery(@NotBlank @Size(max=500) String description,
@@ -46,9 +63,17 @@ public class ToolRegistry {
                                  Priority priority, String dueDate,
                                  @Size(max=5000) String notes) {}
     record CompleteTaskQuery(@NotBlank @Size(max=200) String taskId) {}
-    record ExpenseMetricsQuery(@NotBlank @Size(max=10) String fromDate,
-                               @NotBlank @Size(max=10) String throughDate,
-                               String businessId) {}
+    record ExpenseMetricsQuery(@Size(max=10) String fromDate,
+                               @Size(max=10) String throughDate,
+                               @Size(max=36) String businessId,
+                               @Size(max=80) String category,
+                               @Size(max=100) String description) {}
+    record UpdateExpenseQuery(@NotBlank @Size(max=36) String expenseId,
+                              @DecimalMin("0.01") @Digits(integer=17,fraction=2) java.math.BigDecimal amount,
+                              @Size(max=10) String occurredOn,@Size(max=80) String category,
+                              @Size(max=500) String description,@Size(max=120) String payer,
+                              @Size(max=36) String businessId,Boolean clearBusiness) {}
+    record DeleteExpenseQuery(@NotBlank @Size(max=36) String expenseId) {}
     record WriteFinancialSheetQuery(@NotNull @Size(min=1,max=20) List<@NotBlank @Size(max=36) String> expenseIds) {}
     record ResolveBusinessQuery(@NotBlank @Size(max=120) String reference,FinancialContext financialContext) {}
     record CalendarEventsQuery(@NotBlank @Size(max=40) String startsAt,
@@ -57,7 +82,9 @@ public class ToolRegistry {
     record GmailMessagesQuery(@NotBlank @Size(max=40) String receivedAtOrAfter,
                               @NotBlank @Size(max=40) String receivedBefore,
                               @Min(1) @Max(20) int maxResults) {}
-    record SpreadsheetReadQuery(@NotBlank String operation, String tab, String range) {}
+    record SpreadsheetReadQuery(@NotBlank String operation, String tab, String range,
+                                String cursor,@Min(1) @Max(3) Integer limit,@Min(0) @Max(2) Integer sampleRows) {}
+    record CategoryQuery(String cursor,@Min(1) @Max(50) Integer limit) {}
     record SpreadsheetEditQuery(@NotBlank String operation, String tab, String title, String range,
                                 List<String> headers,
                                 List<GoogleFinanceSpreadsheetGateway.SpreadsheetCell> cells, String format) {}
@@ -84,13 +111,29 @@ public class ToolRegistry {
     private final List<Map<String,Object>> definitions;
     private final Map<String,Set<String>> fields = new LinkedHashMap<>();
     private final ZoneId defaultTimeZone;
+    private java.time.Clock clock=java.time.Clock.systemUTC();
     private final boolean reminderToolsEnabled;
     private final boolean spreadsheetsEnabled;
     private final boolean googleTasksEnabled;
     private br.com.gabinetedigital.conversation.ConversationIntentService intents;
     private boolean notificationDeliveryEnabled=true;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureClock(java.time.Clock clock) { this.clock=Objects.requireNonNull(clock); }
     private br.com.gabinetedigital.activity.ScheduledActivityService activities;
     private boolean calendarActivitiesEnabled;
+    private ExpenseCategoryService categoryCatalog;
+    private ExpenseSearchService expenseSearch;
+    private ExpenseMutationService expenseMutations;
+    private br.com.gabinetedigital.finance.FinanceSpreadsheetSchemaService spreadsheetSchema;
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureFinanceCatalog(ExpenseCategoryService categories,
+            br.com.gabinetedigital.finance.FinanceSpreadsheetSchemaService schema) {
+        this.categoryCatalog=categories;this.spreadsheetSchema=schema;
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureExpenseSearch(ExpenseSearchService search) { this.expenseSearch=search; }
+    @org.springframework.beans.factory.annotation.Autowired
+    public void configureExpenseMutations(ExpenseMutationService mutations) { this.expenseMutations=mutations; }
     @org.springframework.beans.factory.annotation.Autowired
     public void configureActivities(br.com.gabinetedigital.activity.ScheduledActivityService activities,
             @org.springframework.beans.factory.annotation.Value("${app.calendar-activities.enabled:false}") boolean enabled) {
@@ -155,14 +198,26 @@ public class ToolRegistry {
             calendar, gmail, expenseMetrics, null, null, defaultTimeZone, false, spreadsheetsEnabled, googleTasksEnabled);
     }
     /** Direct API calls have no verified Telegram identity and therefore receive no approval tools. */
+    @org.springframework.beans.factory.annotation.Value("${PROJURIS_DEV_ENABLED:false}")
+    private boolean projurisDevEnabled;
+
+    @org.springframework.beans.factory.annotation.Value("${TELEGRAM_ALLOWED_USER_ID:0}")
+    private String projurisAllowedUser;
+
+    private boolean canReadProjuris(long userId) {
+        return projurisDevEnabled && userId > 0 && Long.toString(userId).equals(projurisAllowedUser);
+    }
+
     public List<Map<String,Object>> definitions() { return definitions(0); }
     public List<Map<String,Object>> definitions(long userId) {
         return definitions.stream()
-            .filter(d -> !calendarActivitiesEnabled || !Set.of("createTask","listTasks","completeTask","createReminder","createCalendarEvent").contains(d.get("name")))
-            .filter(d -> calendarActivitiesEnabled && activities!=null && userId>0 || !Set.of("scheduleActivity","listActivities").contains(d.get("name")))
+            .filter(d -> !List.of("listProjurisTasks", "getProjurisTask").contains(d.get("name")) || canReadProjuris(userId))
+            .filter(d -> !calendarActivitiesEnabled || !Set.of("listTasks","completeTask","createReminder","createCalendarEvent").contains(d.get("name")))
+            .filter(d -> calendarActivitiesEnabled && activities!=null && userId>0 || !Set.of("scheduleActivity","listActivities","updateActivityNotice","rescheduleActivity").contains(d.get("name")))
             .filter(definition -> spreadsheetsEnabled || !SPREADSHEET_TOOLS.contains(definition.get("name")))
             .filter(definition -> userId > 0 || !SPREADSHEET_TOOLS.contains(definition.get("name")))
-            .filter(definition -> userId > 0 || !"createBusiness".equals(definition.get("name")))
+            .filter(definition -> userId > 0 || !Set.of("createBusiness","createExpenseCategory").contains(definition.get("name")))
+            .filter(definition -> !calendarActivitiesEnabled || userId > 0 || !"createTask".equals(definition.get("name")))
             .filter(definition -> googleTasksEnabled || !Set.of("createTask", "listTasks", "completeTask")
                 .contains(definition.get("name")))
             .filter(definition -> reminderToolsEnabled && notificationDeliveryEnabled || !"createReminder".equals(definition.get("name")))
@@ -187,16 +242,20 @@ public class ToolRegistry {
 
     public Result execute(UUID requestId, LlmGateway.ToolCall call, long userId, UUID conversationId) {
         if (!fields.containsKey(call.name())) return failure(call.name(),"Ferramenta nao permitida.");
-        if(calendarActivitiesEnabled && Set.of("createTask","listTasks","completeTask","createReminder","createCalendarEvent").contains(call.name()))
+        if(calendarActivitiesEnabled && Set.of("listTasks","completeTask","createReminder","createCalendarEvent").contains(call.name()))
             return failure(call.name(),"As atividades são registradas pela agenda unificada. Use scheduleActivity ou listActivities.");
-        if(Set.of("scheduleActivity","listActivities").contains(call.name()) && (!calendarActivitiesEnabled || activities==null || userId<=0))
+        if(Set.of("scheduleActivity","listActivities","updateActivityNotice","rescheduleActivity").contains(call.name()) && (!calendarActivitiesEnabled || activities==null || userId<=0))
             return failure(call.name(),"Agendamento unificado indisponível para esta solicitação.");
+        if (calendarActivitiesEnabled && "createTask".equals(call.name()) && userId <= 0)
+            return failure(call.name(),"Só o usuário Telegram autorizado pode criar tarefas.");
         if (!googleTasksEnabled && Set.of("createTask", "listTasks", "completeTask").contains(call.name()))
             return failure(call.name(),"O Google Tasks ainda não foi habilitado para este serviço.");
         if (!spreadsheetsEnabled && SPREADSHEET_TOOLS.contains(call.name()))
             return failure(call.name(),"A integração financeira com planilhas ainda está desligada.");
         if (SPREADSHEET_TOOLS.contains(call.name()) && userId <= 0)
             return failure(call.name(),"Só o usuário Telegram autorizado pode acessar a planilha financeira.");
+        if ("createExpenseCategory".equals(call.name()) && (userId <= 0 || categoryCatalog == null))
+            return failure(call.name(),"Só o usuário Telegram autorizado pode criar categorias.");
         if ("createBusiness".equals(call.name()) && userId <= 0)
             return failure(call.name(),"Só o usuário Telegram autorizado pode cadastrar negócios.");
         if ("createReminder".equals(call.name()) && (!reminderToolsEnabled || !notificationDeliveryEnabled))
@@ -210,9 +269,34 @@ public class ToolRegistry {
             if (!args.isObject()) return failure(call.name(),"Argumentos devem ser um objeto JSON.");
             if("createCalendarEvent".equals(call.name()) && !args.has("reminderMinutesBefore"))
                 ((tools.jackson.databind.node.ObjectNode)args).putNull("reminderMinutesBefore");
+            if("readFinancialSpreadsheet".equals(call.name()))
+                for(String field:List.of("cursor","limit","sampleRows"))
+                    if(!args.has(field))((tools.jackson.databind.node.ObjectNode)args).putNull(field);
+            if ("listProjurisTasks".equals(call.name())) {
+                var object = (tools.jackson.databind.node.ObjectNode) args;
+                if (!object.has("client")) object.putNull("client");
+                if (!object.has("dateField")) object.putNull("dateField");
+            }
             var actual=new HashSet<String>(); args.propertyNames().forEach(actual::add);
             if (!actual.equals(fields.get(call.name())))
                 return failure(call.name(),"Campos ausentes ou nao permitidos. Solicite os dados necessarios.");
+            if ("getProjurisTask".equals(call.name())) {
+                if (!canReadProjuris(userId)) return failure(call.name(), "Consulta Projuris indisponível.");
+                var query = new br.com.gabinetedigital.telegram.ProjurisDevQuery(
+                    "todas", null, 1, 10, args.path("taskId").asString(null), false);
+                String report = query.run(mapper, true);
+                return new Result(call.name(), report.startsWith("📋"), report, null);
+            }
+            if ("listProjurisTasks".equals(call.name())) {
+                if (!canReadProjuris(userId)) return failure(call.name(), "Consulta Projuris indisponível.");
+                var query = new br.com.gabinetedigital.telegram.ProjurisDevQuery(
+                    args.path("filter").asString("todas"), args.path("deadline").asString(null),
+                    args.path("page").asInt(1), args.path("pageSize").asInt(5), null,
+                    !"detalhado".equals(args.path("view").asString("")));
+                String report = query.run(mapper, false, "contagem".equals(args.path("view").asString("")),
+                    args.path("client").asString(null), "prevista".equals(args.path("dateField").asString("")));
+                return new Result(call.name(), report.startsWith("📋"), report, null);
+            }
             if ("rememberIntent".equals(call.name())) {
                 if(intents==null || userId<=0 || conversationId==null) return failure(call.name(),"Contexto de conversa indisponível.");
                 return new Result(call.name(),true,"Contexto operacional atualizado.",intents.remember(conversationId,requestId,args));
@@ -225,6 +309,20 @@ public class ToolRegistry {
                 return new Result(call.name(),saved.status().equals("ACTIVE"),saved.status().equals("ACTIVE")
                     ? "Atividade registrada no Google Agenda." : "Atividade aguardando confirmação da Agenda; o sistema tentará sincronizar novamente.",saved);
             }
+            if ("rescheduleActivity".equals(call.name())) {
+                var saved = activities.reschedule(UUID.fromString(args.path("activityId").asString()),
+                    args.path("startsAt").asString(), args.path("endsAt").asString(null));
+                return new Result(call.name(), true, "Horário da atividade atualizado; antecedência dos avisos preservada.", saved);
+            }
+            if ("updateActivityNotice".equals(call.name())) {
+                if (!notificationDeliveryEnabled)
+                    return failure(call.name(), "O envio de avisos no Telegram está desabilitado.");
+                if (!args.path("minutesBefore").isIntegralNumber())
+                    return failure(call.name(), "Informe a antecedência em minutos inteiros.");
+                var saved = activities.updateNotice(UUID.fromString(args.path("activityId").asString()),
+                    Integer.parseInt(args.path("minutesBefore").asString()));
+                return new Result(call.name(), true, "Aviso atualizado na Agenda e no Telegram.", saved);
+            }
             if("listActivities".equals(call.name()))
                 return new Result(call.name(),true,"Atividades consultadas.",activities.list(args.path("status").isNull()?null:args.path("status").asString()));
             if (policy.autonomy()==ActionAutonomy.REQUIRES_APPROVAL) {
@@ -233,6 +331,7 @@ public class ToolRegistry {
                     return failure(call.name(),"Identificador da proposta invalido.");
                 UUID actionId=UUID.nameUUIDFromBytes((requestId+":"+ToolCallIdentity.key(mapper,call.name(),call.arguments())).getBytes(StandardCharsets.UTF_8));
                 String parameters;
+                br.com.gabinetedigital.finance.GoogleFinanceSpreadsheetGateway.SpreadsheetEditPrecondition editPrecondition = null;
                 if ("completeTask".equals(call.name())) {
                     var query=validated(args,CompleteTaskQuery.class);
                     IntegrationResult<GoogleTaskRecord> lookup=googleTasks.getTask(query.taskId());
@@ -257,10 +356,24 @@ public class ToolRegistry {
                 } else if ("editFinancialSpreadsheet".equals(call.name())) {
                     SpreadsheetEditQuery query=validatedSpreadsheetEdit(args);
                     parameters=serializeSpreadsheetEdit(query);
+                    editPrecondition = financeSpreadsheets.prepareSpreadsheetEdit(new GoogleFinanceSpreadsheetGateway.SpreadsheetEdit(
+                        query.operation(),query.tab(),query.title(),query.range(),query.headers(),query.cells(),query.format()));
+                } else if ("updateExpense".equals(call.name())) {
+                    var query=validated(withNullableDefaults(args,"amount","occurredOn","category","description","payer","businessId"),UpdateExpenseQuery.class);
+                    boolean clearBusiness=Boolean.TRUE.equals(query.clearBusiness());
+                    var proposal=expenseMutations.prepareUpdate(UUID.fromString(query.expenseId()),new ExpenseMutationService.UpdateInput(
+                        query.amount(),query.occurredOn()==null||query.occurredOn().isBlank()?null:LocalDate.parse(query.occurredOn()),
+                        query.category(),query.description(),query.payer(),parseOptionalUuid(query.businessId()),clearBusiness));
+                    parameters=proposal.parametersJson();
+                } else if ("deleteExpense".equals(call.name())) {
+                    var query=validated(args,DeleteExpenseQuery.class);
+                    parameters=expenseMutations.prepareDelete(UUID.fromString(query.expenseId())).parametersJson();
                 } else {
                     return failure(call.name(),"Esta ação ainda não possui executor disponível.");
                 }
-                var pending=approvals.propose(actionId,requestId,userId,call.name(),parameters);
+                var pending=editPrecondition==null
+                    ? approvals.propose(actionId,requestId,userId,call.name(),parameters)
+                    : approvals.propose(actionId,requestId,userId,call.name(),parameters,editPrecondition);
                 return new Result(call.name(),true,"Aguardando sua confirmacao no Telegram.",
                     Map.of("pendingActionId",pending.id().toString(),"expiresAt",pending.expiresAt().toString()));
             }
@@ -279,11 +392,28 @@ public class ToolRegistry {
                 return new Result(call.name(),true,"Negócio cadastrado.",created);
             }
             Object result=switch(call.name()) {
+                case "createExpenseCategory" ->
+                    categoryCatalog.createOrResolve(validated(args, CreateCategoryQuery.class).name());
                 case "registerExpense" -> {
                     var object=(tools.jackson.databind.node.ObjectNode)args.deepCopy();
                     object.put("requestId",operationId.toString());
+                    if(!object.hasNonNull("occurredOn")||object.path("occurredOn").asString("").isBlank())
+                        object.put("occurredOn",LocalDate.now(clock.withZone(FINANCE_TIME_ZONE)).toString());
+                    if (userId > 0) {
+                        if (object.path("description").isNull()) object.put("description", object.path("category").asString(""));
+                        if (object.path("payer").isNull()) object.put("payer", "Você");
+                    }
                     var dto=validated(object,CreateExpense.class);
-                    yield expenseService.create(dto);
+                    try {
+                        yield expenseService.create(dto);
+                    } catch (CategoryResolutionException ex) {
+                        if (ex.reason() != CategoryResolutionException.Reason.UNKNOWN || categoryConfirmations == null
+                            || conversationId == null || userId <= 0 || isCategoryId(dto.category())) throw ex;
+                        categoryConfirmations.propose(conversationId, userId, dto);
+                        String question = "Quer criar a categoria " + dto.category().strip()
+                            + " e registrar essa despesa nela?";
+                        yield new CategoryConfirmation(question);
+                    }
                 }
                 case "createTask" -> {
                     CreateGoogleTaskQuery query=validated(args,CreateGoogleTaskQuery.class);
@@ -299,6 +429,10 @@ public class ToolRegistry {
                 }
                 case "createFinancialSpreadsheet" -> financeSpreadsheets.createFinancialSpreadsheet();
                 case "readFinancialSpreadsheet" -> readFinancialSpreadsheet(validated(args, SpreadsheetReadQuery.class));
+                case "listExpenseCategories" -> {
+                    var query=validated(args,CategoryQuery.class);
+                    yield categoryCatalog.listActive(query.cursor(),query.limit());
+                }
                 case "listBusinesses" -> businesses.list(0);
                 case "resolveBusiness" -> {
                     var query=validated(args,ResolveBusinessQuery.class);
@@ -306,18 +440,41 @@ public class ToolRegistry {
                 }
                 case "listTasks" -> googleTasks.listTasks(validated(args,TaskQuery.class).status(),50);
                 case "listExpenses" -> {
-                    BusinessQuery query=validated(args,BusinessQuery.class);
-                    PageRequest page=PageRequest.of(0,50,Sort.by("occurredOn").descending().and(Sort.by("id")));
-                    yield query.businessId()==null ? expenses.findAll(page).getContent()
-                        : expenses.findByBusinessId(query.businessId(),page).getContent();
+                    var query=validated(withNullableDefaults(args,"fromDate","throughDate","category","description",
+                        "syncStatus","expenseId","cursor","limit"),ExpenseSearchQuery.class);
+                    if(expenseSearch==null) {
+                        UUID businessId=parseOptionalUuid(query.businessId());
+                        PageRequest page=PageRequest.of(0,50,Sort.by("occurredOn").descending().and(Sort.by("id")));
+                        yield businessId==null ? expenses.findAll(page).getContent()
+                            : expenses.findByBusinessId(businessId,page).getContent();
+                    }
+                    UUID businessId=parseOptionalUuid(query.businessId());
+                    UUID categoryId=null;
+                    String categoryName=null;
+                    if(query.category()!=null&&!query.category().isBlank()) {
+                        var category=categoryCatalog.resolveForFilter(query.category());
+                        categoryId=category.id();categoryName=category.name();
+                    }
+                    LocalDate from=query.fromDate()==null||query.fromDate().isBlank()?null:LocalDate.parse(query.fromDate());
+                    LocalDate through=query.throughDate()==null||query.throughDate().isBlank()?null:LocalDate.parse(query.throughDate());
+                    ExpenseQueryFilter.SyncStatus syncStatus=query.syncStatus()==null?null
+                        :ExpenseQueryFilter.SyncStatus.valueOf(query.syncStatus());
+                    var filter=new ExpenseQueryFilter(from,through,businessId,categoryId,query.description(),syncStatus,
+                        parseOptionalUuid(query.expenseId()));
+                    yield expenseSearch.find(filter,query.cursor(),query.limit());
                 }
                 case "getExpenseMetrics" -> {
-                    ExpenseMetricsQuery query=validated(args,ExpenseMetricsQuery.class);
-                    LocalDate from=LocalDate.parse(query.fromDate());
-                    LocalDate through=LocalDate.parse(query.throughDate());
-                    UUID businessId=query.businessId()==null || query.businessId().isBlank()
-                        ? null : UUID.fromString(query.businessId());
-                    yield expenseMetrics.summarize(from,through,businessId);
+                    ExpenseMetricsQuery query=validated(withNullableDefaults(args,"category","description"),ExpenseMetricsQuery.class);
+                    LocalDate from=query.fromDate()==null ? null : LocalDate.parse(query.fromDate());
+                    LocalDate through=query.throughDate()==null ? null : LocalDate.parse(query.throughDate());
+                    UUID businessId=parseOptionalUuid(query.businessId());
+                    UUID categoryId=null;
+                    String categoryName=null;
+                    if(query.category()!=null&&!query.category().isBlank()) {
+                        var category=categoryCatalog.resolveForFilter(query.category());
+                        categoryId=category.id();categoryName=category.name();
+                    }
+                    yield expenseMetrics.summarize(from,through,businessId,categoryId,categoryName,query.description());
                 }
                 case "getCalendarEvents" -> {
                     CalendarEventsQuery query=validated(args,CalendarEventsQuery.class);
@@ -337,6 +494,8 @@ public class ToolRegistry {
                 }
                 default -> throw new IllegalArgumentException("Ferramenta nao permitida.");
             };
+            if (result instanceof CategoryConfirmation confirmation)
+                return new Result(call.name(), false, confirmation.question(), confirmation);
             if(result instanceof IntegrationResult<?> integration) {
                 if(integration.status()==br.com.gabinetedigital.integration.IntegrationStatus.AVAILABLE)
                     return new Result(call.name(),true,integration.message(),integration.value());
@@ -348,9 +507,15 @@ public class ToolRegistry {
                 return new Result(call.name(),true,"Planilha financeira disponível.",result);
             if("readFinancialSpreadsheet".equals(call.name()))
                 return new Result(call.name(),true,"Consulta concluída.",result);
+            if("listExpenseCategories".equals(call.name()))
+                return new Result(call.name(),true,"Categorias ativas consultadas; respeite hasMore e nextCursor.",result);
             if(result instanceof br.com.gabinetedigital.finance.ExpenseMetrics)
-                return new Result(call.name(),true,"Balanço calculado sobre as despesas registradas no app.",result);
+                return new Result(call.name(),true,"Balanço calculado no banco do app para todo o período e filtros informados.",result);
+            if(result instanceof ExpenseSearchService.ExpenseSearchPage page)
+                return new Result(call.name(),true,"Página de despesas consultada. Respeite hasMore e nextCursor; a página não representa o histórico completo.",page);
             return new Result(call.name(),true,isWrite(call.name())?"Registro salvo no banco local.":"Consulta realizada; limite de 50 registros.",result);
+        } catch (CategoryResolutionException ex) {
+            return new Result(call.name(),false,ex.getMessage(),new CategoryProblem(ex.reason().name()));
         } catch (NoSuchElementException ex) {
             return failure(call.name(),"Negocio ou registro nao encontrado. Consulte os negocios e esclareca a referencia.");
         } catch (org.springframework.dao.DataIntegrityViolationException | IllegalStateException ex) {
@@ -359,8 +524,13 @@ public class ToolRegistry {
             return failure(call.name(),"Argumentos invalidos ou operacao indisponivel. Confira os dados antes de tentar novamente.");
         }
     }
+    private static boolean isCategoryId(String value) {
+        return value.strip().matches("(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+    }
+
     private Object readFinancialSpreadsheet(SpreadsheetReadQuery query) {
         return switch (query.operation().strip().toLowerCase(Locale.ROOT)) {
+            case "schema" -> spreadsheetSchema.read(query.cursor(),query.limit(),query.sampleRows());
             case "list_tabs" -> financeSpreadsheets.listSpreadsheetTabs();
             case "read_range" -> {
                 if (query.tab() == null || query.range() == null)
@@ -438,7 +608,7 @@ public class ToolRegistry {
             OffsetDateTime start=OffsetDateTime.parse(input.startsAt());
             OffsetDateTime end=input.endsAt()==null ? start.plusMinutes(30) : OffsetDateTime.parse(input.endsAt());
             if (!end.isAfter(start)) throw new IllegalArgumentException("Horário final precisa ser posterior ao inicial.");
-            if(input.reminderMinutesBefore()!=null && !start.minusMinutes(input.reminderMinutesBefore()).toInstant().isAfter(Instant.now()))
+            if(input.reminderMinutesBefore()!=null && !start.minusMinutes(input.reminderMinutesBefore()).toInstant().isAfter(clock.instant()))
                 throw new IllegalArgumentException("O horário solicitado para o aviso já passou. Escolha outro horário de aviso.");
             return new CalendarEventInput(input.title().strip(),input.description(),start.toString(),end.toString(),null,zone.getId(),input.reminderMinutesBefore());
         }
@@ -463,6 +633,16 @@ public class ToolRegistry {
         var value=mapper.treeToValue(node,type);
         if (!validator.validate(value).isEmpty()) throw new IllegalArgumentException("Campos invalidos.");
         return value;
+    }
+    private JsonNode withNullableDefaults(JsonNode node,String... names) {
+        if(!(node instanceof tools.jackson.databind.node.ObjectNode object))
+            throw new IllegalArgumentException("Argumentos inválidos.");
+        var copy=object.deepCopy();
+        for(String name:names)if(!copy.has(name))copy.putNull(name);
+        return copy;
+    }
+    private UUID parseOptionalUuid(String value) {
+        return value==null||value.isBlank()?null:UUID.fromString(value.strip());
     }
     private Result failure(String name,String message) { return new Result(name,false,message,null); }
 }

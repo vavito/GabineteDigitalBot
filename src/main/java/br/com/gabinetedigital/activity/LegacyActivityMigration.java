@@ -2,9 +2,7 @@ package br.com.gabinetedigital.activity;
 
 import br.com.gabinetedigital.integration.IntegrationStatus;
 import br.com.gabinetedigital.integration.calendar.CalendarGateway;
-import br.com.gabinetedigital.integration.tasks.GoogleTasksGateway;
 import br.com.gabinetedigital.reminder.ReminderService;
-import br.com.gabinetedigital.task.TaskStatus;
 import java.time.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -15,20 +13,18 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-/** Imports are keyed by their original identity; existing Tasks are preserved without further use by the bot. */
+/** Migrates legacy reminders and approved calendar events by their original identity. */
 @Component
 @ConditionalOnProperty(prefix="app.calendar-activities",name="enabled",havingValue="true")
 public class LegacyActivityMigration {
     private final ScheduledActivityService activities;
     private final ReminderService reminders;
     private final CalendarGateway calendar;
-    private final GoogleTasksGateway tasks;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
-    private boolean taskImportCompleted;
     public LegacyActivityMigration(ScheduledActivityService activities,ReminderService reminders,CalendarGateway calendar,
-            GoogleTasksGateway tasks,JdbcTemplate jdbc,ObjectMapper mapper) {
-        this.activities=activities;this.reminders=reminders;this.calendar=calendar;this.tasks=tasks;this.jdbc=jdbc;this.mapper=mapper;
+            JdbcTemplate jdbc,ObjectMapper mapper) {
+        this.activities=activities;this.reminders=reminders;this.calendar=calendar;this.jdbc=jdbc;this.mapper=mapper;
     }
     @Scheduled(fixedDelay=60000,initialDelay=15000)
     public void migrate() {
@@ -40,18 +36,6 @@ public class LegacyActivityMigration {
             var a=activities.importActivity("LEGACY_REMINDER",old.id().toString(),new CreateActivity(trim(old.title(),200),old.title(),"REMINDER",
                 old.due().atZone(ZoneId.of(old.zone())).toOffsetDateTime().toString(),null,null,old.zone(),true,0,null),null);
             if(a.status().equals("ACTIVE")) reminders.cancel(old.id());
-        }
-        if(!taskImportCompleted) {
-            var result=tasks.listTasks(TaskStatus.PENDING,500);
-            if(result.status()==IntegrationStatus.AVAILABLE) {
-                for(var task:result.value()) {
-                    if(task.dueDate()==null) activities.importUndatedTask(task.id(),trim(task.title(),200),task.notes());
-                    else activities.importActivity("GOOGLE_TASKS",task.id(),new CreateActivity(trim(task.title(),200),trim(task.notes(),1000),"TASK",
-                        null,null,task.dueDate().toString(),"America/Sao_Paulo",false,null,null),null);
-                }
-                taskImportCompleted=true;
-                org.slf4j.LoggerFactory.getLogger(getClass()).info("Calendar activity migration: Google Tasks imported={}",result.value().size());
-            }
         }
         var previous=jdbc.query("""
             select id,parameters_json from pending_actions where action_name='createCalendarEvent' and status='EXECUTED'

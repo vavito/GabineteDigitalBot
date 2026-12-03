@@ -83,16 +83,21 @@ public class TelegramScheduledNotificationService {
         int count = reminders.size();
         for (var summary : summaries) {
             if (alreadyRecorded("SUMMARY", summary.id())) continue;
-            Instant dueAt = summary.date().atTime(7, 0).atZone(summary.zone()).toInstant();
+            Instant dueAt = summary.date().atTime(br.com.gabinetedigital.summary.SummaryRunService.SEND_TIME).atZone(summary.zone()).toInstant();
             if (dueAt.isAfter(now)) continue;
             // Expired runs do not need parsing; a corrupt old snapshot must not block current notifications.
-            String content = null;
+            java.util.List<TelegramSummaryFormatter.Page> pages = java.util.List.of();
             if (now.isBefore(dueAt.plus(summaryWindow))) {
                 try {
                     var snapshot = mapper.readValue(summary.snapshot(), SummarySnapshot.class);
                     if (!snapshot.request().date().equals(summary.date()) || !snapshot.request().timeZone().equals(summary.zone()))
                         throw new IllegalStateException("Snapshot do resumo diverge do agendamento.");
-                    content = formatter.format(snapshot);
+                    boolean dailySources = snapshot.sources().stream().allMatch(source ->
+                        source.source() == br.com.gabinetedigital.summary.SummarySourceId.GOOGLE_CALENDAR
+                            || source.source() == br.com.gabinetedigital.summary.SummarySourceId.TASKS
+                            || source.source() == br.com.gabinetedigital.summary.SummarySourceId.LEGAL_DEADLINES);
+                    pages = dailySources ? formatter.pages(snapshot, mapper)
+                        : java.util.List.of(new TelegramSummaryFormatter.Page(formatter.format(snapshot), null));
                 } catch (RuntimeException invalidSnapshot) {
                     jdbc.update("""
                         insert into telegram_scheduled_notifications
@@ -104,7 +109,7 @@ public class TelegramScheduledNotificationService {
                     continue;
                 }
             }
-            record("SUMMARY", summary.id(), recipient, dueAt, summaryWindow, content, now);
+            record("SUMMARY", summary.id(), recipient, dueAt, summaryWindow, pages, now);
             count++;
         }
         return count;
@@ -156,12 +161,25 @@ public class TelegramScheduledNotificationService {
 
     private void record(String type, UUID sourceId, String recipient, Instant dueAt,
                         Duration window, String content, Instant now) {
+        record(type, sourceId, recipient, dueAt, window,
+            java.util.List.of(new TelegramSummaryFormatter.Page(content, null)), now);
+    }
+
+    private void record(String type, UUID sourceId, String recipient, Instant dueAt,
+                        Duration window, java.util.List<TelegramSummaryFormatter.Page> pages, Instant now) {
         if (alreadyRecorded(type, sourceId)) return;
         Instant expiry = dueAt.plus(window);
         boolean expired = !now.isBefore(expiry);
-        UUID deliveryId = expired ? null : deliveries.create(new DeliverySubmission(
-            "telegram:scheduled:" + type + ":" + sourceId, "TELEGRAM", recipient, content,
-            dueAt, 3, null, expiry)).id();
+        UUID deliveryId = null;
+        if (!expired) {
+            for (int index = 0; index < pages.size(); index++) {
+                var page = pages.get(index);
+                String key = "telegram:scheduled:" + type + ":" + sourceId + (index == 0 ? "" : ":" + index);
+                UUID id = deliveries.create(new DeliverySubmission(key, "TELEGRAM", recipient, page.content(),
+                    dueAt, 3, page.markup(), expiry)).id();
+                if (index == 0) deliveryId = id;
+            }
+        }
         jdbc.update("""
             insert into telegram_scheduled_notifications
                 (id, source_type, source_id, recipient, status, due_at, expires_at, delivery_id, skip_reason, created_at)
